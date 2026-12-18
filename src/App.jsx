@@ -32,7 +32,8 @@ const MODULOS = [
 ]
 
 function saludo() {
-  const h = new Date().getHours()
+  // Hora de Bogotá, sin importar dónde se abra la página
+  const h = Number(new Intl.DateTimeFormat('es-CO', { hour: 'numeric', hour12: false, timeZone: 'America/Bogota' }).format(new Date()))
   return h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches'
 }
 

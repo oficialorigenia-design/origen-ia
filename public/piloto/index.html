@@ -1,0 +1,718 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Piloto ficha predial</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+<style>
+/* VOICE: instrumento técnico, sobrio, de oficina de norma urbana
+   IDEA: una ficha catastral-normativa que se llena al tocar el plano
+   PICTURE: el plano de lotes ocupa la pantalla; la ficha es el panel lateral
+   COLOUR and TYPE: aluminio, negro, puntero naranja; Geist
+   LAYOUT: mapa a la izquierda, ficha a la derecha; en móvil mapa arriba */
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#fff,#1d1f22);--ink:light-dark(#111,#eee);--mute:light-dark(#5d6168,#9aa0a6);--line:light-dark(#d4d6da,#2c2f33);--acc:#ff4f00}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Geist,system-ui,sans-serif;display:grid;grid-template-rows:auto 1fr}
+header{display:flex;gap:12px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap;background:var(--card)}
+header h1{font-size:17px;font-weight:600;margin:0 12px 0 0}
+form{display:flex;gap:8px;flex:1;min-width:260px}
+input{flex:1;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+button{font:inherit;font-weight:500;padding:10px 14px;border-radius:8px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer;min-height:44px}
+button.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 430px;min-height:0}
+#map{min-height:300px}
+aside{overflow:auto;border-left:1px solid var(--line);background:var(--card);padding:16px}
+.layers{position:absolute;top:10px;left:10px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px;z-index:2}
+.layers label{display:flex;gap:6px;align-items:center;padding:3px 0}
+.wrap{position:relative;min-height:0}
+#map{position:absolute;inset:0}
+h2{font-size:22px;line-height:1.15;margin:0 0 4px}
+h3{font-size:13px;font-weight:600;margin:20px 0 6px;padding-bottom:4px;border-bottom:2px solid var(--ink)}
+.sub{color:var(--mute);font-size:13px}
+.kpi{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:14px 0}
+.kpi div{background:var(--bg);border-radius:8px;padding:8px 10px}
+.kpi b{display:block;font-size:12px;font-weight:500;color:var(--mute)}
+.kpi span{font-size:16px;font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td{padding:5px 0;border-bottom:1px solid var(--line);vertical-align:top}
+td:first-child{color:var(--mute);width:42%;padding-right:8px}
+.pill{display:inline-block;background:var(--acc);color:#fff;border-radius:99px;padding:1px 8px;font-size:12px;margin-left:4px}
+.warn{background:light-dark(#fff3ec,#2a1a12);border-left:3px solid var(--acc);padding:8px 10px;font-size:13px;margin:8px 0}
+.st{font-size:12px;color:var(--mute);margin-top:4px}
+.st i{font-style:normal}.ok{color:#1d8a4e}.err{color:#c2361d}
+.list button{display:block;width:100%;text-align:left;margin:6px 0;background:var(--bg);color:var(--ink);border-color:var(--line)}
+.empty{color:var(--mute);margin-top:30px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+details{margin-top:6px;font-size:13px}summary{cursor:pointer;color:var(--mute)}
+a{color:inherit}
+@media(max-width:800px){main{grid-template-columns:1fr;grid-template-rows:55vh auto}aside{border-left:0;border-top:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Ficha predial · Bogotá</h1>
+  <form id="f"><input id="q" placeholder="CHIP, matrícula, código de lote o dirección" autocomplete="off"><button>Buscar</button></form>
+</header>
+<main>
+  <div class="wrap">
+    <div id="map"></div>
+    <div class="layers" id="layers"><label><input type="checkbox" id="lyLote" checked> Lotes (zoom cercano)</label><label><input type="checkbox" data-url="https://mapas.ambientebogota.gov.co/server/rest/services/EEP/Sistema_Hidrico/MapServer" data-ids="0"> Sistema hídrico (SDA)</label><label><input type="checkbox" data-url="https://mapas.ambientebogota.gov.co/server/rest/services/EEP/Zona_de_Manejo_y_Preservacion_Ambiental/MapServer" data-ids="0"> ZMPA (SDA)</label><label><input type="checkbox" data-url="https://mapas.ambientebogota.gov.co/server/rest/services/Calidad_auditiva/Mapas_Estrategicos_de_Ruido_de_Bogota_DC__2018_2021/MapServer" data-ids="3"> Ruido nocturno ordinario (SDA)</label><label><input type="checkbox" data-url="https://www.acueducto.com.co/sigueserverpublish/rest/services/ACUEDUCTO_SERVICIOS/RedAcueducto/MapServer" data-ids="11,12"> Red de acueducto (EAAB)</label><label><input type="checkbox" data-url="https://www.acueducto.com.co/sigueserverpublish/rest/services/ACUEDUCTO_SERVICIOS/AlcantarilladoSanitario/MapServer" data-ids="8,9"> Alcantarillado sanitario (EAAB)</label><label><input type="checkbox" data-url="https://www.acueducto.com.co/sigueserverpublish/rest/services/ACUEDUCTO_SERVICIOS/AlcantarilladoPluvial/MapServer" data-ids="8,9"> Alcantarillado pluvial (EAAB)</label></div>
+  </div>
+  <aside id="panel">
+    <h2>Toca un lote</h2>
+    <p class="sub">Acércate al mapa hasta ver los lotes y haz clic, o busca por CHIP, código de lote o dirección.</p>
+    <div id="saved"></div>
+    <p class="empty">Piloto. Datos abiertos de Catastro Bogotá (UAECD) y la Secretaría Distrital de Planeación, consultados en vivo. Consulta preliminar: no reemplaza la cartografía oficial del Decreto 555 de 2021.</p>
+  </aside>
+</main>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/@turf/turf@7.1.0/turf.min.js"></script>
+<script>
+if(typeof maplibregl==='undefined'||typeof turf==='undefined'){document.getElementById('panel').insertAdjacentHTML('afterbegin','<div class="warn">El mapa no pudo cargar. Si lo abriste en la vista previa de Claude, descarga el archivo y ábrelo en Chrome.</div>')}else{
+const CAT='https://serviciosgis.catastrobogota.gov.co/arcgis/rest/services/catastro/lote/MapServer';
+const SDP='https://serviciosg.sdp.gov.co/server/rest/services/POT555/NORMA_URBAN%C3%8DSTICA_Y_OT/MapServer';
+const P360='https://serviciosg.sdp.gov.co/server/rest/services/predio_360/Predio360/MapServer';
+const RV='https://serviciosgis.catastrobogota.gov.co/arcgis/rest/services/ordenamientoterritorial/reservavial/MapServer/2';
+const GR='https://serviciosgis.catastrobogota.gov.co/arcgis/rest/services/emergencias/gestionriesgos/MapServer';
+// Capítulo Propietarios: Predio 360° publica nombre, tipo y documento del propietario.
+// Se deja apagado hasta definir legalmente el uso de datos personales. Con false, esos campos ni se consultan.
+const CONFIG={mostrarPropietarios:false};
+const OWNER_FIELDS='GN_PROPIETARIO_TIPO,GN_PROPIETARIO_NOMBRE,GN_PROPIETARIO_NUM_DOC';
+const P_FIELDS='GN_CHIP,GN_MATRICULA_INMOBILIARIA,GN_CODIGO_LOTE,GN_CLASE_PREDIO,GN_ESTRATO,GN_AREA_USO_RESIDENCIAL,EC_AVALUO,EC_AVALUO_ANO,EC_VALOR_M2_TERRENO,EC_VALOR_M2_CONSTRUCCION,GN_FECHA_DOCUMENTO,GN_NUMERO_DOCUMENTO,GN_NOTARIA'+(CONFIG.mostrarPropietarios?','+OWNER_FIELDS:'');
+const L_FIELDS='GN_CODIGO_LOTE,GN_LOCALIDAD,GN_UNI_PLANEMIENTO_LOCAL,GN_SECTOR_CATASTRAL,UB_UPZ_NOMBRE,UB_SECTOR_NORMATIVO,FS_NUMERO_PISOS,FS_NUMERO_SOTANOS,FS_SEMISOTANO,FS_INDICE_OCUPACION,FS_INDICE_CONSTRUCCION,FS_UNIDAD_PREDIAL,NR_TRAT_URBAN_ALTURA_MAXIMA,NR_TRAT_URBAN_TIPOLOGIA,NR_FRENTE_VIA_CLASIFICACION,NR_FRENTE_VIA_NOMBRE_VIA,NR_ACTUACION_ESTRATEGICA,NR_ES_SECTOR_CONSOLIDADO,NR_BARRIO_SECTOR_USO_RESIDEN,NR_SUELO_PROTECC_RIESGO,NR_ESTUC_ECO_PRIN_CATEGORIA,NR_ESTUC_ECO_PRIN_NOMBRE,NR_AME_AVENIDA_TORRENCI_URB,NR_AME_INUNDA_DESBOR,NR_AME_INUNDA_ENCHAR,NR_AME_INUNDA_ROMPI_JARILL,NR_AME_MOVIM_MASA_URBANO,NR_AME_INCEN_FORES_URB,NR_ES_ZONA_INFLUENCIA_AEROPUER,NR_ES_INCLUENCIA_INDIRECTA_AID,NR_AREA_ELEV_MAXIMA_ALTURA,NR_BIEN_INTERES_CULT,NR_SEC_INTERES_URBANI_NOMBRE,NR_SEC_INTERES_URBANI_MODALI,NR_PLAN_ESPE_MAN_PROTEC_NOMB,NR_CENTRO_HIS_PEMP_ACT_ADMIN,UB_CANT_EXPEDIENTES,EC_VALOR_REFERENCIA_SUELO,NR_PLAN_PARCIAL_TIPO,NR_PLAN_PARCIAL_ESTADO,NR_ES_SEC_INCOMPA_USO_RESI';
+const clean=v=>{if(v===null||v===undefined)return'—';const s=String(v).trim();return s===''?'No aplica':s};
+const SKIP=/^(objectid|shape|globalid|st_area|st_length|fid|normativa|responsable|ruleid|reglaid|fecha|escala|override|acto_administrativo|numero_acto|codigo_id)/i;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $=id=>document.getElementById(id);
+const meta={relLotePred:null,relPredLote:null,relUso:null,relEst:null,usos:{},sdp:[],trId:null,aaId:null};
+let current=null,P0amb=null,P0red=null,P0ges=null,P0con=null,P0pat=null,P0par=null,P0sig=null,P0cota=null,P0ctt=null,P0vr=null;
+
+async function api(url,params,post){
+  const p=new URLSearchParams({f:'json',...params});
+  const r=post?await fetch(url,{method:'POST',body:p}):await fetch(url+'?'+p);
+  if(!r.ok)throw new Error('HTTP '+r.status);
+  const d=await r.json();if(d.error)throw new Error(d.error.message||'Error del servicio');return d;
+}
+function ringsToGeo(rings){
+  const outer=[],holes=[];
+  for(const r of rings){(turf.booleanClockwise(r)?outer:holes).push(r)}
+  if(!outer.length)return turf.polygon([rings[0]]);
+  const polys=outer.map(o=>[o]);
+  for(const h of holes){const p=polys.find(pp=>turf.booleanPointInPolygon(h[0],turf.polygon([pp[0]])))||polys[0];p.push(h)}
+  return polys.length===1?turf.polygon(polys[0]):turf.multiPolygon(polys);
+}
+function attrs(a,fields){
+  const al={};(fields||[]).forEach(f=>al[f.name]=f.alias||f.name);
+  return Object.entries(a).filter(([k,v])=>!SKIP.test(k)&&v!==null&&String(v).trim()!=='').map(([k,v])=>[(al[k]||k).replace(/_/g,' '),v]);
+}
+const fmt=n=>typeof n==='number'?n.toLocaleString('es-CO',{maximumFractionDigits:2}):n;
+
+async function loadMeta(){
+  try{const l=await api(CAT+'/0',{});(l.relationships||[]).forEach(r=>{if(r.relatedTableId===3)meta.relLotePred=r.id;if(r.relatedTableId===2)meta.relUso=r.id;if(r.relatedTableId===1)meta.relEst=r.id})}catch(e){}
+  try{const u=await api(CAT+'/2',{});(u.fields.find(f=>f.name==='USOTUSO')?.domain?.codedValues||[]).forEach(c=>meta.usos[c.code]=c.name)}catch(e){}
+  try{const p=await api(CAT+'/3',{});(p.relationships||[]).forEach(r=>{if(r.relatedTableId===0)meta.relPredLote=r.id})}catch(e){}
+  try{
+    const s=await api(SDP,{});
+    meta.all=s.layers||[];
+    meta.sdp=meta.all.filter(l=>!l.subLayerIds||!l.subLayerIds.length);
+    const tr=meta.sdp.find(l=>/^tratamiento urban/i.test(l.name));
+    const aa=meta.sdp.find(l=>/^[áa]reas? de actividad/i.test(l.name));
+    meta.trId=tr?.id??null;meta.aaId=aa?.id??null;
+    [['Tratamiento urbanístico',tr,'#ff4f00'],['Área de actividad',aa,'#3b6fd8']].forEach(([n,l])=>{if(!l)return;
+      const ids=[];let x=l;while(x){ids.unshift(x.id);x=meta.all.find(y=>y.id===x.parentLayerId)}
+      $('layers').insertAdjacentHTML('beforeend',`<label><input type="checkbox" data-sdp="${ids.join(',')}"> ${n}</label>`)});
+  }catch(e){meta.sdpErr=e.message}
+}
+
+const map=new maplibregl.Map({container:'map',center:[-74.1,4.65],zoom:11,
+  style:{version:8,sources:{
+    base:{type:'raster',tiles:['https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}'],tileSize:256,maxzoom:16,attribution:'Esri, HERE, Garmin, © OpenStreetMap · Catastro Bogotá · SDP'},
+    ref:{type:'raster',tiles:['https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}'],tileSize:256,maxzoom:16}},
+    layers:[{id:'base',type:'raster',source:'base'},{id:'ref',type:'raster',source:'ref'}]}});
+map.addControl(new maplibregl.NavigationControl(),'bottom-right');
+const exp=(base,ids)=>`${base}/export?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=png32&transparent=true&layers=show:${ids}&f=image`;
+map.on('load',()=>{
+  map.addSource('lotes',{type:'raster',tiles:[exp(CAT,'0')],tileSize:256,minzoom:16});
+  map.addLayer({id:'lotes',type:'raster',source:'lotes',minzoom:16});
+  map.addSource('sel',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+  map.addLayer({id:'selF',type:'fill',source:'sel',paint:{'fill-color':'#ff4f00','fill-opacity':.25}});
+  map.addLayer({id:'selL',type:'line',source:'sel',paint:{'line-color':'#ff4f00','line-width':3}});
+});
+$('layers').addEventListener('change',e=>{
+  const t=e.target;
+  if(t.id==='lyLote'){map.setLayoutProperty('lotes','visibility',t.checked?'visible':'none');return}
+  const base=t.dataset.url||SDP,id=t.dataset.url?t.dataset.ids:t.dataset.sdp,lid=(t.dataset.url?'ext'+base.split('/').slice(-2,-1)[0]:'sdp')+id.replace(/,/g,'_');
+  if(t.checked){if(!map.getSource(lid))map.addSource(lid,{type:'raster',tiles:[exp(base,id)],tileSize:256});
+    map.addLayer({id:lid,type:'raster',source:lid,paint:{'raster-opacity':.55}},'lotes')}
+  else if(map.getLayer(lid))map.removeLayer(lid);
+});
+map.on('click',async e=>{
+  if(map.getZoom()<15){map.flyTo({center:e.lngLat,zoom:17});return}
+  busy('Buscando el lote…');
+  try{
+    const [d,sp]=await Promise.all([api(CAT+'/0/query',{geometry:`${e.lngLat.lng},${e.lngLat.lat}`,geometryType:'esriGeometryPoint',inSR:4326,spatialRel:'esriSpatialRelIntersects',outFields:'*',returnGeometry:true,outSR:4326}),sigdepPunto(e.lngLat.lng,e.lngLat.lat).catch(()=>null)]);
+    if(!d.features?.length){if(sp&&sp.pred.length)return fichaSigdep(sp);return busy('No hay un lote catastral ni un predio del inventario del DADEP en ese punto.',true)}
+    ficha(d.features[0],d.fields);
+  }catch(err){busy('No se pudo consultar Catastro: '+err.message,true)}
+});
+function busy(msg,end){$('panel').innerHTML=`<p class="${end?'sub':'empty'}">${esc(msg)}</p>`+(end?savedHtml():'')}
+
+async function ficha(lote,loteFields){
+  const a=lote.attributes,geo=ringsToGeo(lote.geometry.rings);
+  map.getSource('sel').setData(geo);
+  const bb=turf.bbox(geo);map.fitBounds([[bb[0],bb[1]],[bb[2],bb[3]]],{padding:80,maxZoom:18});
+  busy('Cruzando el lote con Catastro y el POT…');
+  const area=turf.area(geo);
+  const [pred,norma,extra,cap,amb,red,ges,pat,par,sig,ct,ctt,vr]=await Promise.allSettled([predios(a),cruce(geo,area),extras(a),capas(geo),ambiente(geo,area),redes(geo),gestion(geo,area),patrimonio(geo),parques(geo,area),sigdep(geo,area),cota(geo),cotaTerreno(geo),valorRef(a.MANZCODIGO)]);
+  const ok=r=>r.status==='fulfilled'?r.value:{err:r.reason?.message||'Sin respuesta'};P0pat=ok(pat);P0par=ok(par);P0sig=ok(sig);P0cota=ok(ct);P0ctt=ok(ctt);P0vr=ok(vr);
+  P0amb=amb.status==='fulfilled'?amb.value:{err:amb.reason.message};
+  P0red=red.status==='fulfilled'?red.value:{err:red.reason.message};P0ges=ges.status==='fulfilled'?ges.value:{err:ges.reason.message};
+  const P=pred.status==='fulfilled'?pred.value:{err:pred.reason.message,rows:[]};
+  P.extra=extra.status==='fulfilled'?extra.value:{usos:[],estrato:null};
+  P.cap=cap.status==='fulfilled'?cap.value:{err:cap.reason.message};
+  try{P.p360=await p360(a,P.rows.map(r=>r.attributes.PRECHIP).filter(Boolean))}catch(e){P.p360={err:e.message,pred:{},lote:null}}
+  P0con=(()=>{try{return condicionantes(P,norma)}catch(e){return{err:e.message}}})();
+  current={lote:{codigo:a.LOTCODIGO,manzana:a.MANZCODIGO,area_m2:Math.round(area*100)/100,predio360:P.p360.lote},predios:P.rows.map(r=>({...r.attributes,matricula:P.p360.pred[r.attributes.PRECHIP]?.GN_MATRICULA_INMOBILIARIA||null})),afectaciones:P.cap,ambiente:P0amb,redes:P0red,gestion:P0ges,patrimonio:P0pat,parques_eep:P0par,espacio_publico_sigdep:P0sig,cota_rasante:P0cota,cota_terreno_prueba:P0ctt,avaluo_catastral:(()=>{const av=Object.entries(P.p360.pred||{}).map(([k,x])=>({chip:k,avaluo:+x.EC_AVALUO||null}));return{total:av.reduce((s,x)=>s+(x.avaluo||0),0)||null,predios:av,anio:Object.values(P.p360.pred||{}).map(x=>x.EC_AVALUO_ANO).find(Boolean)||null,fuente:'Catastro (UAECD)'}})(),valor_referencia_suelo_m2:{valor:P0vr?.ultimo?.valor??null,anio:P0vr?.ultimo?.anio??null,manzana:a.MANZCODIGO,fuente:'Mapas Bogotá (IDECA) · Catastro: mediana del valor comercial por m² de terreno por manzana – valor de referencia',historico:P0vr?.historia||[]},condicionantes:P0con,norma:norma.status==='fulfilled'?norma.value.hits.map(h=>({capa:h.capa,cobertura:h.pct,atributos:Object.fromEntries(h.vals)})):[],fuente:'Catastro Bogotá (UAECD), SDP, SDA, EAAB, JBB, IDPC, DADEP, IDRD, datos abiertos',consultado:new Date().toISOString()};
+  render(a,area,P,norma);
+}
+
+function fichaSigdep(sp){
+  const f=sp.pred[0],a=sigPred(f.attributes);
+  try{if(f.geometry?.rings){const g=ringsToGeo(f.geometry.rings);map.getSource('sel').setData(g)}}catch(e){}
+  current={espacio_publico_sigdep:{predio:a,planos:sp.planos},fuente:'DADEP, SIGDEP',consultado:new Date().toISOString()};
+  let h=`<h2>Predio del inventario del DADEP · RUPI ${esc(a.rupi)}</h2><div class="sub">No hay lote catastral en este punto: es espacio público o un bien del Distrito.</div>`;
+  h+=`<h3>Espacio público · SIGDEP (DADEP)</h3>`+tbl([['RUPI',a.rupi],['Tipo de predio',a.tipo],['Destinación',a.destinacion],['Uso',a.uso],['Urbanización',a.urbanizacion],['Urbanizador',a.urbanizador],['Naturaleza urbanística',a.naturaleza],['Estado',a.estado],['Área certificada (m²)',a.area_certificada??'—'],['Soporte (escritura o acta)',a.soporte],['Planos',a.planos],['Ubicación',a.ubicacion]]);
+  h+=`<h3>Plano urbanístico</h3>`+(sp.planos.length?sp.planos.map(p=>tbl([['Plano',p.codigo],['Tipo',p.tipo],['Acto administrativo',p.acto||'—'],['Urbanización o desarrollo',p.nombre]])).join(''):'<p class="sub">Sin plano urbanístico registrado en este punto.</p>');
+  h+=`<div class="row"><button class="ghost" id="copy">Copiar datos para el motor</button></div><div class="st">Fuente: <a href="https://geo.dadep.gov.co/" target="_blank" rel="noopener">SIGDEP, DADEP</a></div>`;
+  $('panel').innerHTML=reorganizar(h);
+  $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(current,null,2));$('copy').textContent='Copiado'}catch(e){$('copy').textContent='No se pudo copiar'}};
+}
+function uniq(rows){const s=new Map();rows.forEach(r=>{const k=r.attributes.PRECHIP||r.attributes.OBJECTID;if(!s.has(k))s.set(k,r)});return[...s.values()]}
+async function predios(a){
+  let d;
+  if(meta.relLotePred!==null){
+    d=await api(CAT+'/0/queryRelatedRecords',{objectIds:a.OBJECTID,relationshipId:meta.relLotePred,outFields:'*',returnGeometry:false});
+    return{rows:uniq(d.relatedRecordGroups?.[0]?.relatedRecords||[]),fields:d.fields};
+  }
+  d=await api(CAT+'/3/query',{where:`BARMANPRE='${String(a.LOTCODIGO).replace(/'/g,'')}'`,outFields:'*',returnGeometry:false});
+  return{rows:uniq(d.features||[]),fields:d.fields};
+}
+async function extras(a){
+  const rel=async id=>id===null?[]:((await api(CAT+'/0/queryRelatedRecords',{objectIds:a.OBJECTID,relationshipId:id,outFields:'*',returnGeometry:false})).relatedRecordGroups?.[0]?.relatedRecords||[]).map(r=>r.attributes);
+  const [u,e]=await Promise.all([rel(meta.relUso).catch(()=>[]),rel(meta.relEst).catch(()=>[])]);
+  return{usos:u.map(x=>({uso:meta.usos[x.USOTUSO]||x.USOTUSO,area:x.USOAREA})),estrato:[...new Set(e.map(x=>x.ESOESTRATO).filter(v=>v!==null))].join(', ')||null};
+}
+async function p360(a,chips){
+  const code10=String(a.LOTCODIGO).replace(/^(\d{6})\d(\d{2})\d(\d{2})$/,'$1$2$3');
+  let pred=[];
+  if(chips.length){
+    const list=chips.slice(0,300).map(c=>`'${String(c).replace(/[^0-9A-Za-z]/g,'')}'`).join(',');
+    const d=await api(P360+'/3/query',{where:`GN_CHIP IN (${list})`,outFields:P_FIELDS,returnGeometry:false},true);
+    pred=(d.features||[]).map(f=>f.attributes);
+  }
+  if(!pred.length){try{const d=await api(P360+'/3/query',{where:`GN_CODIGO_LOTE='${code10}'`,outFields:P_FIELDS,returnGeometry:false},true);pred=(d.features||[]).map(f=>f.attributes)}catch(e){}}
+  const code=pred[0]?.GN_CODIGO_LOTE||code10;
+  const cc=String(code).replace(/[^0-9A-Za-z]/g,'');
+  const [l,lic,eq]=await Promise.all([api(P360+'/4/query',{where:`GN_CODIGO_LOTE='${cc}'`,outFields:L_FIELDS,returnGeometry:false}),
+    api(P360+'/7/query',{where:`CODIGO_LOTE='${cc}'`,outFields:'LIC_EXPEDIENTE,LIC_FECHA_RADICACION,LIC_OBJETO_TRAMITE,LIC_TIPO_TRAMITE,LIC_MODALIDAD_TRAMITE,LIC_ACTO_ADM_TIPO_DECISI,LIC_ACTO_ADMINISTRATIVO,LIC_ACTO_ADM_FECHA_EXPED',returnGeometry:false}).catch(()=>({features:[]})),
+    api(P360+'/9/query',{where:`CODIGO_LOTE='${cc}'`,outFields:'NOMBRE_LUGAR,TIPO_SERVICIO,TIEMPO_CAMINANDO,DISTANCIA_CAMINANDO',returnGeometry:false}).catch(()=>({features:[]}))]);
+  return{pred:Object.fromEntries(pred.map(p=>[p.GN_CHIP,p])),lote:l.features?.[0]?.attributes||null,lic:(lic.features||[]).map(f=>f.attributes),eq:(eq.features||[]).map(f=>f.attributes),code};
+}
+async function capas(geo){
+  const g=JSON.stringify({rings:(geo.geometry.type==='Polygon'?[geo.geometry.coordinates]:geo.geometry.coordinates).flat(),spatialReference:{wkid:4326}});
+  const b={geometry:g,geometryType:'esriGeometryPolygon',inSR:4326,spatialRel:'esriSpatialRelIntersects',outFields:'*',returnGeometry:false};
+  const [r0,r300,s,gt]=await Promise.allSettled([api(RV+'/query',{...b,returnGeometry:true,outSR:4326,geometryPrecision:7},true),api(RV+'/query',{...b,distance:300,units:'esriSRUnit_Meter'},true),api(GR+'/7/query',b,true),api(GR+'/8/query',b,true)]);
+  const v=(r,f)=>r.status==='fulfilled'?(r.value.features||[]).map(x=>x.attributes):null;
+  const nom=x=>{const c=String(x.CLASIFICACION??'').trim();return `${clean(x.NOMBRE)}${c?' ('+(/^\d+$/.test(c)?'V-'+c:c)+')':''}`};
+  const uniqS=a=>[...new Set(a)];
+  let rvPct=null;if(r0.status==='fulfilled'){rvPct=0;const ar=turf.area(geo);for(const f of r0.value.features||[]){try{if(f.geometry?.rings){const i=turf.intersect(turf.featureCollection([geo,ringsToGeo(f.geometry.rings)]));if(i)rvPct+=turf.area(i)/ar*100}}catch(e){}}rvPct=Math.min(100,Math.round(rvPct))}
+  return{rvPct,rvLote:v(r0)?uniqS(v(r0).map(nom)):null,rv300:v(r300)?uniqS(v(r300).map(nom)):null,sismo:v(s)?.[0]||null,geot:v(gt)?.[0]||null};
+}
+const SDA='https://mapas.ambientebogota.gov.co/server/rest/services/';
+const SDA_AMB=[['EEP/Sistema_Hidrico','Sistema hídrico','EEP'],['EEP/Ronda_Hidraulica_y_Corredor_Ecologico_de_Ronda','Ronda hidráulica y corredor ecológico de ronda','EEP'],['EEP/Corredor_Ecologico_de_Ronda','Corredor ecológico de ronda','EEP'],['EEP/Zona_de_Manejo_y_Preservacion_Ambiental','Zona de manejo y preservación ambiental (ZMPA)','EEP'],['EEP/Sistema_Distrital_de_Areas_Protegidas','Sistema Distrital de Áreas Protegidas','EEP'],['EEP/Conector_Ecosistemico','Conector ecosistémico','EEP'],['EEP/Franja_de_Adecuacion','Franja de adecuación','EEP'],['EEP/Parques_de_Borde','Parques de borde','EEP'],['EEP/Zonificacion_Reserva_Protectora_Bosque_Oriental_de_Bogota','Reserva Protectora Bosque Oriental (zonificación)','EEP'],['EEP/Zonificacion_Reserva_Thomas_Van_Der_Hammen','Reserva Thomas van der Hammen (zonificación)','EEP'],['Determinantes_ambientales/Zona_de_Ronda_de_Proteccion_del_Rio_Bogota','Ronda de protección del río Bogotá','Determinante'],['Determinantes_ambientales/Cuenca_Alta_del_Rio_Bogota','Cuenca Alta del río Bogotá','Determinante'],['Determinantes_ambientales/Zona_Reserva_Bosque_Oriental','Reserva Bosque Oriental','Determinante'],['Determinantes_ambientales/Paramo_Cruz_Verde_Sumapaz','Páramo Cruz Verde–Sumapaz','Determinante'],['Determinantes_ambientales/Areas_de_Ocupacion_Publico_Prioritaria','Ocupación pública prioritaria','Determinante'],['Determinantes_ambientales/Medidas_de_Proteccion','Medidas de protección','Determinante'],['Determinantes_ambientales/Areas_Compatibles_con_Mineria','Áreas compatibles con minería','Determinante']];
+const SDA_RUIDO='Calidad_auditiva/Mapas_Estrategicos_de_Ruido_de_Bogota_DC__2018_2021';
+const SDA_RESPEL=[['Calidad_suelo/Generadores_de_Residuos_Peligrosos_Industriales','industriales'],['Calidad_suelo/Generadores_de_Residuos_Peligrosos_Hospitalarios','hospitalarios']];
+async function ambiente(geo,area){
+  const g=JSON.stringify({rings:(geo.geometry.type==='Polygon'?[geo.geometry.coordinates]:geo.geometry.coordinates).flat(),spatialReference:{wkid:4326}});
+  const b={geometry:g,geometryType:'esriGeometryPolygon',inSR:4326,spatialRel:'esriSpatialRelIntersects',outFields:'*'};
+  const q=(s,l,p)=>api(`${SDA}${s}/MapServer/${l}/query`,{...b,...p},true);
+  const nm=x=>clean(x.nombre||x.nombre_tot||x.tipo||x.categoria);
+  const [lote,cerca,ruido,resp]=await Promise.all([
+    Promise.allSettled(SDA_AMB.map(([s,lab,grp])=>q(s,0,{returnGeometry:true,outSR:4326,geometryPrecision:7}).then(d=>({lab,grp,d})))),
+    Promise.allSettled(SDA_AMB.filter(x=>x[2]==='EEP').map(([s,lab])=>q(s,0,{returnGeometry:false,distance:20,units:'esriSRUnit_Meter'}).then(d=>({lab,n:(d.features||[]).length})))),
+    Promise.allSettled([0,1,2,3].map(l=>q(SDA_RUIDO,l,{returnGeometry:false,outFields:'db_lo,db_hi,rango'}).then(d=>({l,f:(d.features||[]).map(x=>x.attributes)})))),
+    Promise.allSettled(SDA_RESPEL.map(([s,lab])=>q(s,0,{returnGeometry:false,distance:100,units:'esriSRUnit_Meter',outFields:'*'}).then(d=>({lab,n:(d.features||[]).length}))))]);
+  const hits=[];let fails=0;
+  for(const r of lote){
+    if(r.status!=='fulfilled'||r.value.d.error){fails++;continue}
+    const{lab,grp,d}=r.value;
+    for(const f of d.features||[]){
+      let pct=null;
+      try{if(f.geometry?.rings){const i=turf.intersect(turf.featureCollection([geo,ringsToGeo(f.geometry.rings)]));pct=i?turf.area(i)/area*100:0}}catch(e){}
+      if(pct!==null&&pct<1)continue;
+      const a=f.attributes,item={capa:lab,grupo:grp,nombre:nm(a),categoria:clean(a.categoria||a.tipo),acto:clean(a.acto_admin),pct:pct===null?null:Math.round(pct)};
+      const k=item.capa+item.nombre+item.categoria;
+      const prev=hits.find(h=>h.k===k);
+      if(prev){if(item.pct!==null)prev.pct=Math.min(100,(prev.pct||0)+item.pct)}else hits.push({...item,k});
+    }
+  }
+  const enLote=new Set(hits.map(h=>h.capa));
+  const colinda=cerca.filter(r=>r.status==='fulfilled'&&r.value.n&&!enLote.has(r.value.lab)).map(r=>r.value.lab);
+  const JOR=['Diurno dominical','Diurno ordinario','Nocturno dominical','Nocturno ordinario'];
+  const rd={};
+  ruido.forEach(r=>{if(r.status!=='fulfilled')return;const f=r.value.f;if(!f.length){rd[JOR[r.value.l]]=null;return}const hi=Math.max(...f.map(x=>+x.db_hi||0)),lo=Math.min(...f.map(x=>+x.db_lo||0));rd[JOR[r.value.l]]={min:lo,max:hi,rangos:[...new Set(f.map(x=>x.rango))]}});
+  const respel=Object.fromEntries(resp.filter(r=>r.status==='fulfilled').map(r=>[r.value.lab,r.value.n]));
+  return{hits:hits.map(({k,...h})=>h),colinda,ruido:rd,respel,fails,total:SDA_AMB.length};
+}
+const EAAB='https://www.acueducto.com.co/sigueserverpublish/rest/services/ACUEDUCTO_SERVICIOS/';
+const EAAB_APS=EAAB+encodeURIComponent('Área_de_Prestación_de_Servicio_APS')+'/MapServer';
+const REDES=[['RedAcueducto',12,'Acueducto · red matriz'],['RedAcueducto',11,'Acueducto · red menor'],['AlcantarilladoSanitario',9,'Sanitario · red troncal'],['AlcantarilladoSanitario',8,'Sanitario · red local'],['AlcantarilladoPluvial',9,'Pluvial · red troncal'],['AlcantarilladoPluvial',8,'Pluvial · red local']];
+const RADIO_REDES=50;
+const CATS='https://serviciosgis.catastrobogota.gov.co/arcgis/rest/services/';
+const OTRAS={arbol:'https://geoportal.jbb.gov.co/agc/rest/services/IDECA/CensoArbol/MapServer/0',arqueo:CATS+'recreaciondeporte/planarqueologico/MapServer/9',metro:CATS+'movilidad/metrobogota/MapServer/3',dadep:CATS+'espaciopublico/inventarios/MapServer/1',renoboP:CATS+'ordenamientoterritorial/GeoRenoBo/MapServer/1',renoboA:CATS+'ordenamientoterritorial/GeoRenoBo/MapServer/2',plusv:CATS+'catastro/predioplusvalia/MapServer/0'};
+const domCache={};
+async function dominios(url){
+  if(!domCache[url])domCache[url]=api(url,{}).then(j=>{const m={};const add=(f,d)=>{if(d?.codedValues){m[f]=m[f]||{};d.codedValues.forEach(c=>m[f][String(c.code)]=c.name)}};(j.fields||[]).forEach(f=>add(f.name,f.domain));(j.types||[]).forEach(t=>Object.entries(t.domains||{}).forEach(([f,d])=>add(f,d)));return m}).catch(()=>({}));
+  return domCache[url];
+}
+const dec=(D,f,v)=>v===null||v===undefined||v===''?null:(D[f]?.[String(v)]??String(v));
+function distLotePoli(geo,paths){
+  try{
+    const lines=paths.filter(p=>p.length>1).map(p=>turf.lineString(p));
+    if(lines.some(l=>turf.booleanIntersects(geo,l)))return 0;
+    const borde=turf.polygonToLine(geo);const bl=(borde.type==='FeatureCollection'?borde.features:[borde]).flatMap(f=>f.geometry.type==='MultiLineString'?f.geometry.coordinates.map(c=>turf.lineString(c)):[f]);
+    let d=Infinity;
+    const pc=turf.coordAll(geo);
+    lines.forEach(l=>{pc.forEach(c=>{d=Math.min(d,turf.pointToLineDistance(turf.point(c),l,{units:'meters'}))});turf.coordAll(l).forEach(c=>bl.forEach(b=>{d=Math.min(d,turf.pointToLineDistance(turf.point(c),b,{units:'meters'}))}))});
+    return d;
+  }catch(e){return null}
+}
+async function redes(geo){
+  const g=JSON.stringify({rings:(geo.geometry.type==='Polygon'?[geo.geometry.coordinates]:geo.geometry.coordinates).flat(),spatialReference:{wkid:4326}});
+  const b={geometry:g,geometryType:'esriGeometryPolygon',inSR:4326,spatialRel:'esriSpatialRelIntersects'};
+  const [aps,tr]=await Promise.all([
+    Promise.allSettled([1,0].map(l=>api(`${EAAB_APS}/${l}/query`,{...b,outFields:'SERVICIO,RESOLUCION_CRA,OFICIAL',returnGeometry:false},true))),
+    Promise.allSettled(REDES.map(async([s,l,lab])=>{const u=`${EAAB}${s}/MapServer/${l}`;const[D,d]=await Promise.all([dominios(u),api(u+'/query',{...b,distance:RADIO_REDES,units:'esriSRUnit_Meter',outFields:'*',returnGeometry:true,outSR:4326,geometryPrecision:7},true)]);return{lab,D,f:d.features||[]}}))]);
+  const ap=(r,s)=>r.status!=='fulfilled'?{servicio:s,estado:'Sin respuesta'}:(r.value.features||[]).length?{servicio:s,estado:'Dentro',resolucion:r.value.features[0].attributes.RESOLUCION_CRA}:{servicio:s,estado:'Fuera'};
+  const red=tr.map((r,i)=>{
+    const lab=REDES[i][2];
+    if(r.status!=='fulfilled')return{tipo:lab,estado:'Sin respuesta'};
+    const{D,f}=r.value;if(!f.length)return{tipo:lab,tramos:0};
+    let dmin=Infinity,cruza=0;
+    f.forEach(x=>{if(!x.geometry?.paths)return;const d=distLotePoli(geo,x.geometry.paths);if(d===0)cruza++;if(d!==null)dmin=Math.min(dmin,d)});
+    const u=k=>[...new Set(f.map(x=>dec(D,k,x.attributes[k])).filter(Boolean))];
+    return{tipo:lab,tramos:f.length,cruzan:cruza,distancia_m:dmin===Infinity?null:Math.round(dmin),diametros:u('DOMDIAMETRONOMINAL'),materiales:u('DOMMATERIAL'),estado:u('DOMESTADOENRED')};
+  });
+  return{radio_m:RADIO_REDES,aps:[ap(aps[0],'Acueducto'),ap(aps[1],'Alcantarillado')],red};
+}
+async function gestion(geo,area){
+  const g=JSON.stringify({rings:(geo.geometry.type==='Polygon'?[geo.geometry.coordinates]:geo.geometry.coordinates).flat(),spatialReference:{wkid:4326}});
+  const b={geometry:g,geometryType:'esriGeometryPolygon',inSR:4326,spatialRel:'esriSpatialRelIntersects',returnGeometry:false};
+  const q=async(k,p)=>{const[D,d]=await Promise.all([dominios(OTRAS[k]),api(OTRAS[k]+'/query',{...b,outFields:'*',...p},true)]);return{D,f:(d.features||[]).map(x=>x.attributes),n:d.count}};
+  const ks=['arbol','arbol10','arqueo','metro','dadep','renoboP','renoboA','plusv'];
+  const rs=await Promise.allSettled([q('arbol',{returnCountOnly:true}),q('arbol',{returnCountOnly:true,distance:10,units:'esriSRUnit_Meter'}),q('arqueo',{}),q('metro',{}),q('dadep',{returnCountOnly:true}),q('renoboP',{}),q('renoboA',{}),q('plusv',{})]);
+  const R=Object.fromEntries(ks.map((k,i)=>[k,rs[i].status==='fulfilled'?rs[i].value:null]));
+  const val=(k,fn)=>R[k]?fn(R[k]):'Sin respuesta';
+  return{
+    arboles_en_lote:val('arbol',r=>r.n??0),
+    arboles_a_10m:val('arbol10',r=>r.n??0),
+    potencial_arqueologico:val('arqueo',r=>r.f.length?[...new Set(r.f.map(a=>dec(r.D,'ZPA',a.ZPA)))].join(' · '):'Fuera de zonas de potencial'),
+    metro_limite_intervencion:val('metro',r=>r.f.length?r.f.map(a=>[a.NOMBRE,a.LINEA].filter(Boolean).join(' · ')).join(' / ')||'Dentro':'Fuera'),
+    linderos_dadep:val('dadep',r=>r.n??0),
+    renobo_predio:val('renoboP',r=>r.f.length?r.f.map(a=>clean(a.PROYECTO)).join(' · '):'No'),
+    renobo_area_oportunidad:val('renoboA',r=>r.f.length?r.f.map(a=>dec(r.D,'REVIWE_STATUS',a.REVIWE_STATUS)||'Sí').join(' · '):'No'),
+    plusvalia_liquidada:val('plusv',r=>r.f.length?r.f.map(a=>[a.AÑO,a.INSTRUMENT,a.PLUSVALIA!=null?'$'+fmt(a.PLUSVALIA):null].filter(Boolean).join(' · ')).join(' / '):'No registra')
+  };
+}
+
+const BICS='https://serviciosgis.catastrobogota.gov.co/arcgis/rest/services/recreaciondeporte/bienesinterescultural/MapServer';
+const PARQ_DADEP='https://gisvector.dadep.gov.co/arcgis/rest/services/Hosted/PARQUES_2025/FeatureServer/0';
+const PARQ_IDRD='https://visorsrv.idrd.gov.co/srv/rest/services/ParquesIDRD/Parques/MapServer/0';
+const SIGDEP_PRED='https://gisvector.dadep.gov.co/arcgis/rest/services/SIGDEP/DADEP/MapServer/6';
+const SIGDEP_PLANO='https://gisvector.dadep.gov.co/arcgis/rest/services/Hosted/PLAN_URBANISTICO/FeatureServer/2';
+const POZOS=[['Sanitario',EAAB+'AlcantarilladoSanitario/MapServer/4'],['Pluvial',EAAB+'AlcantarilladoPluvial/MapServer/4']];
+const DTM='https://serviciosgis.catastrobogota.gov.co/arcgis/rest/services/topografia/modelodigitalterrenobogotaurbano/MapServer';
+const VREF='https://serviciosgis.catastrobogota.gov.co/arcgis/rest/services/catastro/valorreferencia/MapServer/0';
+const esriPoly=geo=>JSON.stringify({rings:(geo.geometry.type==='Polygon'?[geo.geometry.coordinates]:geo.geometry.coordinates).flat(),spatialReference:{wkid:4326}});
+const anio=v=>{if(v==null||v==='')return null;const n=+v;if(n>3000){const d=new Date(n);return isNaN(d)?null:d.getUTCFullYear()}return n||null};
+const pctLote=(geo,area,rings)=>{try{const i=turf.intersect(turf.featureCollection([geo,ringsToGeo(rings)]));return i?Math.round(turf.area(i)/area*100):0}catch(e){return null}};
+async function patrimonio(geo){
+  const b={geometry:esriPoly(geo),geometryType:'esriGeometryPolygon',inSR:4326,spatialRel:'esriSpatialRelIntersects',returnGeometry:false,outFields:'*'};
+  const q=(l,p={})=>api(`${BICS}/${l}/query`,{...b,...p},true).then(d=>(d.features||[]).map(x=>x.attributes));
+  const [enLote,a200,siu,sic,pa,pi]=await Promise.all([q(1),q(1,{distance:200,units:'esriSRUnit_Meter'}),q(3),q(4),q(5),q(6)]);
+  const bic=x=>({nombre:clean(x.NOMBRE),ambito:clean(x.AMBITO),nivel:clean(x.NIVEL_INTE),categoria:clean(x.CATEGORIA),acto:[x.ACTO_ADMIN,x.NUMERO_ACT].filter(v=>v&&String(v).trim()).join(' ')+(anio(x.FECHA_ACTO)?' de '+anio(x.FECHA_ACTO):''),lote:x.LOTCODIGO});
+  const inL=enLote.map(bic),ks=new Set(inL.map(x=>x.nombre+x.lote));
+  return{bicLote:inL,bic200:a200.map(bic).filter(x=>!ks.has(x.nombre+x.lote)),siu:[...new Set(siu.map(x=>clean(x.NOMBRE_SIU)))],sic:[...new Set(sic.map(x=>clean(x.NOMBRE_SEC)))],pempAfectada:[...new Set(pa.map(x=>clean(x.SECTOR)))],pempInfluencia:[...new Set(pi.map(x=>clean(x.SECTOR)))]};
+}
+const PARQ_RADIO=100;
+function distPoligonos(a,b){const lin=g=>{const t=turf.polygonToLine(g);return(t.type==='FeatureCollection'?t.features:[t]).flatMap(f=>f.geometry.type==='MultiLineString'?f.geometry.coordinates.map(c=>turf.lineString(c)):[f])};const la=lin(a),lb=lin(b);let d=Infinity;
+  turf.coordAll(a).forEach(c=>lb.forEach(l=>{d=Math.min(d,turf.pointToLineDistance(turf.point(c),l,{units:'meters'}))}));turf.coordAll(b).forEach(c=>la.forEach(l=>{d=Math.min(d,turf.pointToLineDistance(turf.point(c),l,{units:'meters'}))}));return d}
+async function parques(geo,area){
+  const b={geometry:esriPoly(geo),geometryType:'esriGeometryPolygon',inSR:4326,spatialRel:'esriSpatialRelIntersects',returnGeometry:true,outSR:4326,geometryPrecision:7,outFields:'*',distance:PARQ_RADIO,units:'esriSRUnit_Meter'};
+  const rs=await Promise.allSettled([api(PARQ_DADEP+'/query',b,true),api(PARQ_IDRD+'/query',b,true)]);
+  const out=[],cerca=[];let fails=0;
+  rs.forEach((r,i)=>{if(r.status!=='fulfilled'){fails++;return}(r.value.features||[]).forEach(f=>{const a=f.attributes,rings=f.geometry?.rings;const pct=rings?pctLote(geo,area,rings):null;
+    const it=i===0?{fuente:'DADEP',nombre:clean(a.nombre),tipo:clean(a.nivel),codigo:clean(a.codigo_id),pct}:{fuente:'IDRD',nombre:clean(a.NOMBRE_PARQ),tipo:clean(a.TIPOPARQUE),codigo:clean(a.ID_PARQUE),pct};
+    if(pct!==null&&pct>=1){out.push(it);return}
+    let d=null;try{if(rings){const pg=ringsToGeo(rings);d=turf.booleanIntersects(geo,pg)?0:Math.round(distPoligonos(geo,pg))}}catch(e){}
+    it.distancia_m=d;if(!cerca.some(x=>x.codigo===it.codigo&&x.nombre===it.nombre))cerca.push(it)})});
+  cerca.sort((x,y)=>(x.distancia_m??999)-(y.distancia_m??999));
+  return{parques:out,cercanos:cerca,radio_m:PARQ_RADIO,fails};
+}
+const SIG_FIELDS='RUPI,TIPO_PREDIO,DESTINACION,USO_NIVEL_1,USO_NIVEL_2,USO_ESPECIFICO,NOMBRE_URBANIZACION,URBANIZADOR,NATURALEZA_URBANISTICA,ESTADO_SIDEP,CERTIFICADO,AREA_CERTIFICADA,TRANSFERENCIAS,ACTAS,PLANOS,UBICACION';
+const sigPred=a=>({rupi:clean(a.RUPI),tipo:clean(a.TIPO_PREDIO),destinacion:clean(a.DESTINACION),uso:[a.USO_NIVEL_1,a.USO_NIVEL_2,a.USO_ESPECIFICO].filter(v=>v&&String(v).trim()).join(' · ')||'—',urbanizacion:clean(a.NOMBRE_URBANIZACION),urbanizador:clean(a.URBANIZADOR),naturaleza:clean(a.NATURALEZA_URBANISTICA),estado:[a.ESTADO_SIDEP,a.CERTIFICADO].filter(v=>v&&String(v).trim()).join(' · ')||'—',area_certificada:a.AREA_CERTIFICADA,soporte:[a.TRANSFERENCIAS,a.ACTAS].filter(v=>v&&String(v).trim()).join(' · ')||'—',planos:clean(a.PLANOS),ubicacion:clean(a.UBICACION)});
+const sigPlano=a=>({codigo:clean(a.codigo_des),tipo:clean(a.tipo_plano),acto:[a.acto_adm,a.num_acto_a].filter(v=>v&&String(v).trim()).join(' ')+(anio(a.fecha_acto)?' de '+anio(a.fecha_acto):''),nombre:clean(a.nombre_des),llave:clean(a.llave_plan),escala:clean(a.escala)});
+const SIG_UMBRAL_LOTE=5,SIG_UMBRAL_PREDIO=50;
+async function sigdep(geo,area){
+  const b={geometry:esriPoly(geo),geometryType:'esriGeometryPolygon',inSR:4326,spatialRel:'esriSpatialRelIntersects',returnGeometry:true,outSR:4326,geometryPrecision:6};
+  const [pr,pl]=await Promise.allSettled([api(SIGDEP_PRED+'/query',{...b,outFields:SIG_FIELDS},true),api(SIGDEP_PLANO+'/query',{...b,outFields:'codigo_des,tipo_plano,acto_adm,num_acto_a,fecha_acto,nombre_des,llave_plan,escala'},true)]);
+  const f=(r,fn)=>r.status!=='fulfilled'?null:(r.value.features||[]).map(x=>({...fn(x.attributes),pct:x.geometry?.rings?pctLote(geo,area,x.geometry.rings):null})).filter(x=>x.pct===null||x.pct>=1);
+  let predios=null;
+  if(pr.status==='fulfilled'){predios=[];
+    (pr.value.features||[]).forEach(x=>{const a=sigPred(x.attributes);let pl=null,pp=null;
+      try{if(x.geometry?.rings){const g=ringsToGeo(x.geometry.rings),i=turf.intersect(turf.featureCollection([geo,g]));const ia=i?turf.area(i):0;pl=Math.round(ia/area*100);pp=Math.round(ia/turf.area(g)*100)}}catch(e){}
+      if(pl!==null&&pl<1&&pp<1)return;
+      predios.push({...a,pct:pl,pct_del_predio_publico:pp,colinda:!(pl===null||pl>=SIG_UMBRAL_LOTE||pp>=SIG_UMBRAL_PREDIO)})});}
+  return{predios,planos:f(pl,sigPlano)};
+}
+async function sigdepPunto(lng,lat){
+  const b={geometry:`${lng},${lat}`,geometryType:'esriGeometryPoint',inSR:4326,spatialRel:'esriSpatialRelIntersects',returnGeometry:true,outSR:4326};
+  const [pr,pl]=await Promise.all([api(SIGDEP_PRED+'/query',{...b,outFields:SIG_FIELDS}),api(SIGDEP_PLANO+'/query',{...b,outFields:'codigo_des,tipo_plano,acto_adm,num_acto_a,fecha_acto,nombre_des,llave_plan,escala',returnGeometry:false}).catch(()=>({features:[]}))]);
+  return{pred:pr.features||[],planos:(pl.features||[]).map(x=>sigPlano(x.attributes))};
+}
+async function cota(geo){
+  const b={geometry:esriPoly(geo),geometryType:'esriGeometryPolygon',inSR:4326,spatialRel:'esriSpatialRelIntersects',distance:RADIO_REDES,units:'esriSRUnit_Meter',returnGeometry:true,outSR:4326,outFields:'COTARASANTE,COD_POZO'};
+  const rs=await Promise.allSettled(POZOS.map(([k,u])=>api(u+'/query',b,true).then(d=>(d.features||[]).map(x=>({red:k,cota:+x.attributes.COTARASANTE,pt:[x.geometry?.x,x.geometry?.y]})))));
+  const pz=rs.filter(r=>r.status==='fulfilled').flatMap(r=>r.value).filter(x=>x.cota>1000&&x.cota<5000);
+  const res={radio_m:RADIO_REDES,pozos:pz.length,fallas:rs.filter(r=>r.status!=='fulfilled').length};
+  if(pz.length){const v=pz.map(x=>x.cota);res.minima=Math.min(...v);res.maxima=Math.max(...v);res.promedio=+(v.reduce((s,x)=>s+x,0)/v.length).toFixed(2);res.diferencia=+(res.maxima-res.minima).toFixed(2);
+    let best=null;const borde=turf.polygonToLine(geo);const bl=(borde.type==='FeatureCollection'?borde.features:[borde]).flatMap(f=>f.geometry.type==='MultiLineString'?f.geometry.coordinates.map(c=>turf.lineString(c)):[f]);
+    pz.forEach(x=>{if(x.pt[0]==null)return;const pt=turf.point(x.pt);const d=turf.booleanPointInPolygon(pt,geo)?0:Math.min(...bl.map(l=>turf.pointToLineDistance(pt,l,{units:'meters'})));if(!best||d<best.d)best={d,c:x.cota,red:x.red}});
+    if(best)res.cercano={cota:best.c,red:best.red,distancia_m:Math.round(best.d)}}
+  return res;
+}
+async function cotaTerreno(geo){
+  const t0=performance.now();const [x0,y0,x1,y1]=turf.bbox(geo);const pts=[];
+  for(let i=1;i<=4;i++)for(let j=1;j<=4;j++){const p=[x0+(x1-x0)*i/5,y0+(y1-y0)*j/5];if(turf.booleanPointInPolygon(turf.point(p),geo))pts.push(p)}
+  if(!pts.length)pts.push(turf.centroid(geo).geometry.coordinates);
+  const sel=pts.slice(0,9);
+  const rs=await Promise.allSettled(sel.map(([x,y])=>api(DTM+'/identify',{geometry:`${x},${y}`,geometryType:'esriGeometryPoint',sr:4326,layers:'all',tolerance:0,mapExtent:`${x0},${y0},${x1},${y1}`,imageDisplay:'400,400,96',returnGeometry:false})));
+  const v=rs.filter(r=>r.status==='fulfilled').map(r=>+(r.value.results?.[0]?.attributes?.['Stretch.Pixel Value']??r.value.results?.[0]?.attributes?.['Pixel Value'])).filter(x=>x>1000&&x<5000);
+  return{puntos:sel.length,validos:v.length,promedio:v.length?+(v.reduce((s,x)=>s+x,0)/v.length).toFixed(2):null,minima:v.length?+Math.min(...v).toFixed(2):null,maxima:v.length?+Math.max(...v).toFixed(2):null,ms:Math.round(performance.now()-t0),nota:'Prueba: muestreo de hasta 9 puntos del modelo digital de terreno de Catastro (2020)'};
+}
+async function valorRef(manz){
+  const d=await api(VREF+'/query',{where:`MANCODIGO='${String(manz).replace(/'/g,'')}'`,outFields:'V_REF,ANO',returnGeometry:false});
+  const h=(d.features||[]).map(x=>({valor:+x.attributes.V_REF,anio:anio(x.attributes.ANO)})).sort((a,b)=>(b.anio||0)-(a.anio||0));
+  return{manzana:manz,ultimo:h[0]||null,historia:h};
+}
+async function cruce(geo,area){
+  if(!meta.sdp.length)throw new Error(meta.sdpErr||'Servicio SDP no disponible');
+  const esriGeo={rings:(geo.geometry.type==='Polygon'?[geo.geometry.coordinates]:geo.geometry.coordinates).flat(),spatialReference:{wkid:4326}};
+  const res=await Promise.allSettled(meta.sdp.map(l=>api(`${SDP}/${l.id}/query`,{geometry:JSON.stringify(esriGeo),geometryType:'esriGeometryPolygon',inSR:4326,spatialRel:'esriSpatialRelIntersects',outFields:'*',returnGeometry:true,outSR:4326,geometryPrecision:7},true).then(d=>({l,d}))));
+  const hits=[];let fails=0;
+  for(const r of res){
+    if(r.status!=='fulfilled'){fails++;continue}
+    const{l,d}=r.value;
+    for(const f of d.features||[]){
+      let pct=null;
+      try{if(f.geometry?.rings){const i=turf.intersect(turf.featureCollection([geo,ringsToGeo(f.geometry.rings)]));pct=i?turf.area(i)/area*100:0}}catch(e){}
+      if(pct!==null&&pct<1)continue;
+      const vals=attrs(f.attributes,d.fields),key=l.name+JSON.stringify(vals);
+      if(hits.some(h=>h.key===key))continue;
+      hits.push({key,capa:l.name,id:l.id,pct:pct===null?null:Math.round(pct),vals});
+    }
+  }
+  return{hits,fails,total:meta.sdp.length};
+}
+
+const ESTRUCTURAS=['Estructura Ecológica Principal','Estructura Integradora de Patrimonios','Estructura Funcional y del Cuidado','Estructura Socioeconómica, Creativa y de Innovación','Amenaza y riesgo','Base (todo proyecto)'];
+const RANGO={'Determinante':3,'Condicionante':2,'Sin información':1,'Sin afectación':0};
+function condicionantes(P,N){
+  const L=P.p360?.lote||null,H=[],alertas=[],motor=[];
+  const add=(regla,estructura,nivel,texto,tramites='')=>H.push({regla,estructura,nivel,texto,tramites});
+  const falta=(regla,estructura,txt)=>add(regla,estructura,'Sin información','Falta verificar: '+txt);
+  const na=v=>v===null||v===undefined||/^(no aplica|—|-|)$/i.test(String(v).trim());
+  const niv=v=>{const t=String(v||'');return /alta/i.test(t)?'Alta':/media/i.test(t)?'Media':/baja/i.test(t)?'Baja':null};
+  const EEP=ESTRUCTURAS[0],PAT=ESTRUCTURAS[1],FUN=ESTRUCTURAS[2],SOC=ESTRUCTURAS[3],RIE=ESTRUCTURAS[4],BAS=ESTRUCTURAS[5];
+  // Estructura Ecológica Principal
+  const A=P0amb;
+  if(!A||A.err)falta('R01–R04',EEP,'capas ambientales de la SDA (sin respuesta)');
+  else{
+    if(A.fails)falta('R01–R02',EEP,`${A.fails} capa(s) ambientales de la SDA no respondieron`);
+    const PQ=(P0par&&!P0par.err)?P0par.parques.map(x=>({capa:'Parque '+x.tipo+' · '+x.fuente,nombre:x.nombre,pct:x.pct})):[];
+    if(!P0par||P0par.err||P0par.fails)falta('R01–R02',EEP,'capas de parques (DADEP / IDRD)');
+    const conPct=[...A.hits,...PQ].filter(h=>h.pct!==null);const pmax=conPct.length?Math.max(...conPct.map(h=>h.pct)):0;
+    const top=conPct.find(h=>h.pct===pmax);
+    if(pmax>=30)add('R01',EEP,'Determinante',`${top.capa}: ${top.nombre} cubre ${pmax} % del lote (umbral 30 %)`,'G34, G48');
+    else if(pmax>=1)add('R02',EEP,'Condicionante',`${top.capa}: ${top.nombre} cubre ${pmax} % del lote`,'G34, G48');
+    else if(L&&!na(L.NR_ESTUC_ECO_PRIN_CATEGORIA))add('R02',EEP,'Condicionante',`La norma por lote (SDP) marca EEP (${clean(L.NR_ESTUC_ECO_PRIN_CATEGORIA)} · ${clean(L.NR_ESTUC_ECO_PRIN_NOMBRE)}) que no cruza las capas de la SDA ni de parques: verificar porcentaje`,'G34, G48');
+    const pqc=(P0par&&!P0par.err?P0par.cercanos||[]:[]).filter(x=>x.distancia_m!==null&&x.distancia_m<=20).map(x=>`Parque ${x.nombre} (${x.tipo}, a ${x.distancia_m} m)`);
+    const col=[...A.colinda,...pqc];if(col.length)add('R03',EEP,'Condicionante','EEP a menos de 20 m: '+col.join(', '),'G36, G64');
+    const rp=(A.respel.industriales||0)+(A.respel.hospitalarios||0);
+    if(A.respel.industriales===undefined&&A.respel.hospitalarios===undefined)falta('R04',EEP,'generadores de residuos peligrosos');
+    else if(rp)add('R04',EEP,'Condicionante',`${rp} generador(es) de residuos peligrosos a 100 m: indicio de suelo contaminado`,'G07');
+    const rn=A.ruido?.['Nocturno ordinario'];
+    if(rn===undefined)falta('R36',EEP,'ruido nocturno (SDA)');
+    else if(rn&&rn.max>75)add('R36',EEP,'Condicionante',`Ruido nocturno ordinario de ${rn.min} a ${rn.max>=150?'más de 80':rn.max} dB(A): supera 75 dB(A)`,'G09');
+  }
+  motor.push('EEP · Determinantes de norma de la Estructura Ecológica Principal: el motor del 555 confirma si afectan el predio y cómo se marcan');
+  const G=P0ges;
+  if(!G||G.err||typeof G.arboles_a_10m!=='number')falta('R05',EEP,'censo de arbolado (Jardín Botánico)');
+  else if(G.arboles_a_10m>0)add('R05',EEP,'Condicionante',`${G.arboles_en_lote} árbol(es) en el lote y ${G.arboles_a_10m} a 10 m o menos`,'G37, G67');
+  // Patrimonios
+  const PA=P0pat;
+  if(!PA||PA.err)falta('R06–R10',PAT,'capa de bienes de interés cultural de Catastro (sin respuesta)');
+  else{
+    PA.bicLote.forEach(b=>{const nal=/nacional/i.test(b.ambito);add(nal?'R06':'R07',PAT,nal?'Determinante':'Condicionante',`BIC de ámbito ${b.ambito.toLowerCase()} en el lote: ${b.nombre} · ${b.categoria} · ${b.nivel}${b.acto?' · '+b.acto:''}`,nal?'G12':'G13')});
+    const sec=[...PA.siu.map(x=>'interés urbanístico: '+x),...PA.sic.map(x=>'interés cultural: '+x)];
+    if(L&&!na(L.NR_SEC_INTERES_URBANI_MODALI)&&!PA.siu.length)sec.push('interés urbanístico: '+clean(L.NR_SEC_INTERES_URBANI_NOMBRE)+' · '+clean(L.NR_SEC_INTERES_URBANI_MODALI));
+    if(sec.length)add('R08',PAT,'Condicionante','Sector de '+sec.join('; '),'G13, G16');
+    const pemp=[...PA.pempAfectada.map(x=>'PEMP Centro Histórico, área afectada: '+x),...PA.pempInfluencia.map(x=>'PEMP Centro Histórico, zona de influencia: '+x)];
+    if(L&&!na(L.NR_PLAN_ESPE_MAN_PROTEC_NOMB))pemp.push('PEMP: '+clean(L.NR_PLAN_ESPE_MAN_PROTEC_NOMB));
+    if(pemp.length)add('R09',PAT,'Condicionante',pemp.join('; '),'G16');
+    if(PA.bic200.length&&!PA.bicLote.length)add('R10',PAT,'Condicionante',`${PA.bic200.length} BIC a 200 m o menos: `+PA.bic200.slice(0,4).map(b=>`${b.nombre} (${b.ambito.toLowerCase()})`).join(', ')+(PA.bic200.length>4?'…':''),'G14');
+  }
+  if(!G||G.err||G.potencial_arqueologico==='Sin respuesta')falta('R11',PAT,'potencial arqueológico');
+  else if(/alto|medio/i.test(G.potencial_arqueologico))add('R11',PAT,'Condicionante',G.potencial_arqueologico,'G17');
+  // Funcional y del Cuidado
+  const C=P.cap||{};
+  if(C.err||C.rvPct===null||C.rvPct===undefined)falta('R12–R13',FUN,'reserva vial en el lote');
+  else if(C.rvPct>=30)add('R12',FUN,'Determinante',`Reserva vial cubre ${C.rvPct} % del lote: ${(C.rvLote||[]).join(', ')} (umbral 30 %; verificar si cubre todo el frente)`,'G20');
+  else if(C.rvPct>0)add('R13',FUN,'Condicionante',`Reserva vial cubre ${C.rvPct} % del lote: ${(C.rvLote||[]).join(', ')} (verificar si cubre todo el frente)`,'G20');
+  if(L&&!na(L.NR_FRENTE_VIA_CLASIFICACION))motor.push(`R15 · Frente a vía: ${clean(L.NR_FRENTE_VIA_CLASIFICACION)} (${clean(L.NR_FRENTE_VIA_NOMBRE_VIA)}); la regla se resuelve con el motor del 555`);
+  if(!G||G.err||G.metro_limite_intervencion==='Sin respuesta')falta('R16',FUN,'límite de intervención del Metro');
+  else if(G.metro_limite_intervencion!=='Fuera')add('R16',FUN,'Determinante','Lote dentro del límite de intervención de la línea 1 del Metro','G23');
+  const R=P0red;
+  if(!R||R.err)falta('R17, R37, R38',FUN,'redes de la EAAB (sin respuesta)');
+  else{
+    const cr=R.red.filter(x=>x.cruzan);if(cr.length)add('R17',FUN,'Condicionante','Redes que cruzan el lote: '+cr.map(x=>`${x.tipo} (${x.cruzan})`).join(', '),'G05');
+    R.aps.forEach(a=>{if(a.estado==='Fuera'){add('R37',FUN,'Condicionante',`Lote fuera del área de prestación de ${a.servicio.toLowerCase()} de la EAAB`,'G44');alertas.push(`${a.servicio}: sujeto a solicitud de disponibilidad del servicio ante el operador de la red`)}else if(a.estado==='Sin respuesta')falta('R37',FUN,`área de prestación de ${a.servicio.toLowerCase()}`)});
+    const sr=R.red.filter(x=>x.estado==='Sin respuesta');if(sr.length)falta('R17/R38',FUN,'redes: '+sr.map(x=>x.tipo).join(', '));
+    const t=re=>R.red.filter(x=>re.test(x.tipo)&&x.estado!=='Sin respuesta').reduce((n,x)=>n+(x.tramos||0),0);
+    if(t(/^Acueducto/)===0&&!sr.some(x=>/^Acueducto/.test(x.tipo)))add('R38',FUN,'Condicionante','Sin red de acueducto a 50 m: puede requerir extensión de redes','G44');
+    if(t(/^Sanitario/)===0&&!sr.some(x=>/^Sanitario/.test(x.tipo)))add('R38',FUN,'Condicionante','Sin red de alcantarillado sanitario a 50 m: puede requerir extensión de redes','G44');
+  }
+  // Socioeconómica, Creativa y de Innovación
+  if(!L)falta('R18–R25',SOC,'norma por lote de la SDP (sin respuesta)');
+  else{
+    if(!na(L.NR_ACTUACION_ESTRATEGICA)){add('R18/R19',SOC,'Sin información',`Actuación estratégica ${clean(L.NR_ACTUACION_ESTRATEGICA)}: falta verificar si está adoptada (sin adoptar = determinante, R18; adoptada = condicionante, R19)`,'G28');motor.push(`R19 · Norma de la actuación estratégica ${clean(L.NR_ACTUACION_ESTRATEGICA)}: la entrega el motor del 555`)}
+    if(!na(L.NR_PLAN_PARCIAL_TIPO)){const ad=/adoptad/i.test(String(L.NR_PLAN_PARCIAL_ESTADO||''));add(ad?'R21':'R20',SOC,ad?'Condicionante':'Determinante',`Plan parcial ${clean(L.NR_PLAN_PARCIAL_TIPO)} · estado: ${clean(L.NR_PLAN_PARCIAL_ESTADO)}`,'G31')}
+    if(+L.NR_ES_SEC_INCOMPA_USO_RESI===1)add('R24',SOC,'Determinante','Sector incompatible con uso residencial: determinante si el negocio es vivienda','G19');
+  }
+  if(N.status!=='fulfilled')falta('R22, R23, R26',SOC,'capas de norma de la SDP (sin respuesta)');
+  else{
+    const tr=N.value.hits.filter(x=>x.id===meta.trId).map(x=>String(x.vals.find(([k])=>/^nombre/i.test(k))?.[1]??''));
+    if(tr.some(t=>/renovaci/i.test(t)))add('R22',SOC,'Condicionante','Tratamiento de renovación urbana','G26, G51');
+    if(tr.some(t=>/desarrollo/i.test(t)))add('R23',SOC,'Condicionante','Tratamiento de desarrollo','G32, G52');
+    if(N.value.hits.some(x=>/plusval/i.test(x.capa)))add('R26',SOC,'Condicionante','Lote en zona con hecho generador de plusvalía'+(G&&!G.err&&G.plusvalia_liquidada&&G.plusvalia_liquidada!=='No registra'&&G.plusvalia_liquidada!=='Sin respuesta'?' · liquidada: '+G.plusvalia_liquidada:''),'G39');
+  }
+  const viv=Object.values(P.p360?.pred||{}).filter(p=>+p.GN_AREA_USO_RESIDENCIAL>0).length;
+  if(viv>5){add('R25',SOC,'Condicionante',`${viv} predios con vivienda en el lote: protección a moradores`,'G50');motor.push('R25 · Reglamentación oficial de protección a moradores: la entrega el motor del 555')}
+  // Amenaza y riesgo
+  if(!L)falta('R27–R31',RIE,'amenazas en la norma por lote de la SDP (sin respuesta)');
+  else{
+    if(!na(L.NR_SUELO_PROTECC_RIESGO))add('R27',RIE,'Determinante',`Suelo de protección por riesgo: ${clean(L.NR_SUELO_PROTECC_RIESGO)} (cualquier porcentaje del lote)`,'G35, G48');
+    const AM=[['NR_AME_MOVIM_MASA_URBANO','remoción en masa'],['NR_AME_INUNDA_DESBOR','inundación por desbordamiento'],['NR_AME_AVENIDA_TORRENCI_URB','avenida torrencial'],['NR_AME_INUNDA_ROMPI_JARILL','rompimiento de jarillón'],['NR_AME_INCEN_FORES_URB','incendio forestal']];
+    const alta=AM.filter(([f])=>niv(L[f])==='Alta').map(x=>x[1]),media=AM.filter(([f])=>niv(L[f])==='Media'&&niv(L[f])!=='Alta').map(x=>x[1]);
+    if(alta.length)add('R28',RIE,'Condicionante','Amenaza alta: '+alta.join(', ')+'. Exige estudio detallado de riesgo','G10');
+    const med=AM.filter(([f])=>/media/i.test(String(L[f]||''))&&!alta.includes(AM.find(a=>a[0]===f)[1])).map(x=>x[1]);
+    if(med.length)add('R29',RIE,'Condicionante','Amenaza media: '+med.join(', ')+'. Certificado de amenaza y riesgo','G10');
+    if(/alta|media/i.test(String(L.NR_AME_INUNDA_ENCHAR||'')))add('R31',RIE,'Condicionante',`Encharcamiento ${clean(L.NR_AME_INUNDA_ENCHAR)}: previsión de drenaje pluvial`,'G11');
+  }
+  if(C.err)falta('R32',RIE,'microzonificación sísmica y geotecnia');
+  else{const z=[C.sismo?.RESSIS,C.geot?.GEOTECNIA].filter(Boolean).join(' · ');if(/lacustre|piedemonte/i.test(z)){add('R32',RIE,'Condicionante',`Zona ${z}: estudio geotécnico y cimentación más exigentes`,'G06');motor.push(`R32 · Reglamentación de la zona ${z}: la entrega el motor del 555`)}}
+  // Condiciones de localización y base
+  if(L&&!na(L.NR_AREA_ELEV_MAXIMA_ALTURA))motor.push(`R33 · Altura máxima Aerocivil según la capa: ${clean(L.NR_AREA_ELEV_MAXIMA_ALTURA)} m sobre el terreno; el motor la compara con la altura del POT`);
+  if(L&&+L.UB_CANT_EXPEDIENTES>0)add('R34',BAS,'Condicionante',`${L.UB_CANT_EXPEDIENTES} expediente(s) de licencia en el lote: revisar obligaciones heredadas`,'G04');
+  // Consolidación (R00)
+  const estructuras=ESTRUCTURAS.map(e=>{const hs=H.filter(h=>h.estructura===e);const nivel=hs.reduce((m,h)=>RANGO[h.nivel]>RANGO[m]?h.nivel:m,'Sin afectación');return{estructura:e,nivel,hallazgos:hs}});
+  const global=estructuras.reduce((m,e)=>RANGO[e.nivel]>RANGO[m]?e.nivel:m,'Sin afectación');
+  return{global,estructuras,alertas,pendiente_motor:motor,version_reglas:'Reglas R00–R38 validadas el 12 dic 2026 (R15 pendiente del motor)'};
+}
+
+const GRUPOS=[
+ ['Predio',/^(Identificación del predio|Localización|Dimensiones|Uso actual|Licencias de construcción)/],
+ ['Norma · Decreto 555 de 2021',/^Norma: Decreto 555/],
+ ['Estructura Ecológica Principal',/^(Ambiente|Ruido|Arbolado)/],
+ ['Estructura Integradora de Patrimonios',/^(Bienes y sectores de interés cultural|Potencial arqueológico)/],
+ ['Estructura Funcional y del Cuidado',/^(Reserva vial|Espacio público|Metro y linderos|Servicios públicos|Equipamientos)/],
+ ['Estructura Socioeconómica, Creativa y de Innovación',/^RenoBo/],
+ ['Amenaza y riesgo',/^(Amenazas y restricciones|Suelo y sismo)/],
+ ['Condiciones de localización',/^Aeropuerto/],
+ ['Valor',/^Valor/]];
+function reorganizar(h){
+  const pie=h.indexOf('<details><summary><b>Propietarios</b>');const cola=pie>=0?h.slice(pie):'';const cuerpo=pie>=0?h.slice(0,pie):h;
+  const partes=cuerpo.split(/(?=<h3>)/);const cab=partes.shift();const resto=[];const g=GRUPOS.map(()=>[]);
+  partes.forEach(x=>{const t=(x.match(/^<h3>([^<]*)</)||[])[1]||'';if(/^Condicionantes por estructura/.test(t)){resto.unshift(x);return}const i=GRUPOS.findIndex(([,re])=>re.test(t));if(i<0)resto.push(x);else g[i].push(x)});
+  return cab+resto.join('')+GRUPOS.map(([n],i)=>g[i].length?`<h2 style="margin:22px 0 4px;padding-top:10px;border-top:2px solid #333;font-size:16px">${esc(n)}</h2>`+g[i].join(''):'').join('')+cola;
+}
+function tbl(rows,html){return'<table>'+rows.map(([k,v])=>`<tr><td>${esc(k)}</td><td>${html?v:esc(fmt(v))}</td></tr>`).join('')+'</table>'}
+function render(a,area,P,N){
+  const r=P.rows.map(x=>x.attributes),first=r[0]||{};
+  const al={};(P.fields||[]).forEach(f=>al[f.name]=f.alias||f.name);
+  const chips=r.map(x=>x.PRECHIP).filter(Boolean);
+  let h=`<h2>${esc(first.PREDIRECC||'Lote '+a.LOTCODIGO)}</h2>
+  <div class="sub">Lote ${esc(a.LOTCODIGO)} · Manzana ${esc(a.MANZCODIGO)}${first.PRENBARRIO?' · '+esc(first.PRENBARRIO):''}</div>
+  <div class="kpi"><div><b>Área del lote</b><span>${fmt(Math.round(area))} m²</span></div>
+  <div><b>Predios en el lote</b><span>${r.length||'—'}${(()=>{const v=Object.values(P.p360.pred).filter(p=>+p.GN_AREA_USO_RESIDENCIAL>0).length;return v?` <span class="sub">· ${v} con vivienda</span>`:''})()}</span></div>
+  <div><b>CHIP</b><span>${esc(chips[0]||'—')}${chips.length>1?`<span class="pill">+${chips.length-1}</span>`:''}</span></div>
+  <div><b>Matrícula</b><span>${esc(P.p360.pred[chips[0]]?.GN_MATRICULA_INMOBILIARIA||'Sin dato')}</span></div></div>`;
+  if(N.status==='fulfilled'){
+    const byId=id=>N.value.hits.filter(x=>x.id===id);
+    const tr=byId(meta.trId),aa=byId(meta.aaId),pp=N.value.hits.filter(x=>/plan(es)? parcial/i.test(x.capa));
+    const val=x=>x.vals.find(([k])=>/^nombre/i.test(k))?.[1]??x.vals[0]?.[1]??'—';
+    const show=arr=>arr.length?arr.map(x=>esc(val(x))+(x.pct!==null&&x.pct<99?` <span class="sub">(${x.pct}% del lote)</span>`:'')).join('<br>'):'—';
+    h+=`<div class="kpi"><div><b>Tratamiento</b><span>${show(tr)}</span></div><div><b>Área de actividad</b><span>${show(aa)}</span></div>
+    <div><b>Plan parcial</b><span>${show(pp)}</span></div><div><b>Estrato</b><span>${esc(P.extra.estrato||'Sin estrato')}</span></div></div>`;
+  }
+  {const K=P0con||{};const col={'Determinante':'#c62828','Condicionante':'#ef6c00','Sin información':'#757575','Sin afectación':'#2e7d32'};
+  const pill=n=>`<span style="display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;font-weight:600;color:#fff;background:${col[n]||'#757575'}">${esc(n)}</span>`;
+  h+=`<h3>Condicionantes por estructura · Decreto 555</h3>`;
+  if(K.err)h+=`<div class="warn">No se pudieron evaluar las reglas: ${esc(K.err)}</div>`;
+  else{
+    h+=`<div class="sub" style="margin-bottom:6px">Resultado general: ${pill(K.global)}</div>`;
+    if(K.alertas.length)h+=K.alertas.map(a=>`<div class="warn">Alerta · ${esc(a)}</div>`).join('');
+    h+=K.estructuras.map(e=>`<details${RANGO[e.nivel]>=2?' open':''} style="margin:4px 0"><summary><b>${esc(e.estructura)}</b> ${pill(e.nivel)}</summary>${e.hallazgos.length?'<table>'+e.hallazgos.map(x=>`<tr><td style="white-space:nowrap">${esc(x.regla)} ${pill(x.nivel)}</td><td>${esc(x.texto)}${x.tramites?` <span class="sub">· Trámites ${esc(x.tramites)}</span>`:''}</td></tr>`).join('')+'</table>':'<div class="sub">Sin hallazgos en las fuentes consultadas.</div>'}</details>`).join('');
+    if(K.pendiente_motor.length)h+=`<details style="margin:4px 0"><summary><b>Pendiente del motor del 555</b></summary><ul>${K.pendiente_motor.map(m=>`<li>${esc(m)}</li>`).join('')}</ul></details>`;
+    h+=`<div class="sub">${esc(K.version_reglas)}. Consulta preliminar.</div>`;
+  }}
+  h+=`<h3>Identificación del predio</h3>`;
+  if(P.err)h+=`<div class="warn">Catastro no respondió: ${esc(P.err)}</div>`;
+  h+=r.map((x,i)=>`${r.length>1?`<details ${i?'':'open'}><summary>Predio ${i+1}: CHIP ${esc(x.PRECHIP)}</summary>`:''}${tbl([['CHIP',x.PRECHIP],['Dirección oficial',x.PREDIRECC],['Cédula catastral',x.PRECEDCATA],['Número predial nacional',x.PRENUPRE],['Matrícula inmobiliaria',P.p360.pred[x.PRECHIP]?.GN_MATRICULA_INMOBILIARIA||'Sin dato'],['ORIP (según prefijo)',(P.p360.pred[x.PRECHIP]?.GN_MATRICULA_INMOBILIARIA||'').slice(0,3)||'—'],['Clase de predio',P.p360.pred[x.PRECHIP]?.GN_CLASE_PREDIO??undefined],['Área terreno (m²)',x.PREATERRE],['Área construida (m²)',x.PREACONST],['Destino económico',x.PRECDESTIN],['Vetustez (año)',x.PREVETUSTZ!=null?String(x.PREVETUSTZ):undefined]].filter(([,v])=>v!==undefined))}${r.length>1?'</details>':''}`).join('');
+  const L=P.p360.lote,c=P.cap||{};
+  if(L){
+    h+=`<h3>Localización</h3>`+tbl([['Localidad',clean(L.GN_LOCALIDAD)],['UPL',clean(L.GN_UNI_PLANEMIENTO_LOCAL)],['Sector catastral',clean(L.GN_SECTOR_CATASTRAL)],['UPZ (referencia)',clean(L.UB_UPZ_NOMBRE)],['Sector normativo',clean(L.UB_SECTOR_NORMATIVO)]]);
+    h+=`<h3>Dimensiones</h3>`+tbl([['Número de pisos',clean(L.FS_NUMERO_PISOS)],['Número de sótanos',clean(L.FS_NUMERO_SOTANOS)],['Semisótano',clean(L.FS_SEMISOTANO)],['Índice de ocupación actual',clean(L.FS_INDICE_OCUPACION)],['Índice de construcción actual',clean(L.FS_INDICE_CONSTRUCCION)],['Unidades prediales',clean(L.FS_UNIDAD_PREDIAL)],['Licencias registradas en el lote',clean(L.UB_CANT_EXPEDIENTES)]]);
+  }else if(P.p360.err)h+=`<div class="warn">La norma por lote de la SDP no respondió: ${esc(P.p360.err)}</div>`;
+  h+=`<h3>Amenazas y restricciones</h3>`;
+  if(L)h+=tbl([['Suelo de protección por riesgo',clean(L.NR_SUELO_PROTECC_RIESGO)],['Avenida torrencial',clean(L.NR_AME_AVENIDA_TORRENCI_URB)],['Inundación por desbordamiento',clean(L.NR_AME_INUNDA_DESBOR)],['Inundación por encharcamiento',clean(L.NR_AME_INUNDA_ENCHAR)],['Rompimiento de jarillón',clean(L.NR_AME_INUNDA_ROMPI_JARILL)],['Remoción en masa',clean(L.NR_AME_MOVIM_MASA_URBANO)],['Incendio forestal',clean(L.NR_AME_INCEN_FORES_URB)]]);
+  if(L)h+=`<h3>Aeropuerto · Aerocivil</h3>`+tbl([['Zona de influencia directa del aeropuerto',+L.NR_ES_ZONA_INFLUENCIA_AEROPUER===1?'Sí':'No'],['Zona de influencia indirecta',+L.NR_ES_INCLUENCIA_INDIRECTA_AID===1?'Sí':'No'],['Altura máxima Aerocivil (m sobre el terreno)',clean(L.NR_AREA_ELEV_MAXIMA_ALTURA)]]);
+  h+=`<h3>Reserva vial</h3>`+tbl([['Reserva vial sobre el lote',c.rvLote?(c.rvLote.length?c.rvLote.join(' · ')+(c.rvPct!=null?` (${c.rvPct}% del lote)`:''):'Ninguna'):'Sin respuesta'],['Reservas viales a 300 m',c.rv300?(c.rv300.length?c.rv300.join(' · '):'Ninguna'):'Sin respuesta']]);
+  if(c.sismo||c.geot)h+=`<h3>Suelo y sismo · microzonificación</h3>`+tbl([['Zona de respuesta sísmica',clean(c.sismo?.RESSIS)],['Aceleración Ao (475 años)',c.sismo?.AO_475!=null?(+c.sismo.AO_475).toFixed(2)+' g':'—'],['Fa · amplificación periodos cortos',c.sismo?.FA_475!=null?(+c.sismo.FA_475).toFixed(2):'—'],['Fv · amplificación periodos largos',c.sismo?.FV_475!=null?(+c.sismo.FV_475).toFixed(2):'—'],['Zona geotécnica',clean(c.geot?.GEOTECNIA)]]);
+  {const PA=P0pat||{};
+  h+=`<h3>Bienes y sectores de interés cultural (Catastro / IDPC)</h3>`;
+  if(PA.err)h+=`<div class="warn">No se pudo consultar: ${esc(PA.err)}</div>`;
+  else h+=tbl([['BIC en el lote',PA.bicLote.length?PA.bicLote.map(b=>`${b.nombre} · ámbito ${b.ambito} · ${b.categoria} · ${b.nivel}${b.acto?' · '+b.acto:''}`).join(' / '):'Ninguno'],['BIC a 200 m o menos',PA.bic200.length?PA.bic200.slice(0,6).map(b=>`${b.nombre} (${b.ambito})`).join(' · ')+(PA.bic200.length>6?` y ${PA.bic200.length-6} más`:''):'Ninguno'],['Sector de interés urbanístico',PA.siu.join(' · ')||'No'],['Sector de interés cultural',PA.sic.join(' · ')||'No'],['PEMP Centro Histórico · área afectada',PA.pempAfectada.join(' · ')||'No'],['PEMP Centro Histórico · zona de influencia',PA.pempInfluencia.join(' · ')||'No'],...(L?[['Plan Especial de Manejo y Protección de un BIC (norma por lote)',clean(L.NR_PLAN_ESPE_MAN_PROTEC_NOMB)],['Acto del PEMP del Centro Histórico (norma por lote)',clean(L.NR_CENTRO_HIS_PEMP_ACT_ADMIN)]]:[])]);
+  }
+  {const S=P0sig||{};
+  h+=`<h3>Espacio público · SIGDEP (DADEP)</h3>`;
+  if(S.err)h+=`<div class="warn">El SIGDEP no respondió: ${esc(S.err)}</div>`;
+  else{
+    h+=S.predios===null?'<div class="warn">Predios del DADEP sin respuesta</div>':S.predios.length?S.predios.map(x=>tbl([['RUPI',x.rupi+(x.pct!==null?` (${x.pct}% del lote)`:'')+(x.colinda?' · el porcentaje corresponde a que el lote colinda con este RUPI':'')],['Tipo de predio',x.tipo],['Destinación',x.destinacion],['Uso',x.uso],['Urbanización',x.urbanizacion],['Estado',x.estado],['Soporte',x.soporte]])).join(''):'<p class="sub">Sin predios del inventario del DADEP en el lote.</p>';
+    h+=S.planos===null?'<div class="warn">Planos urbanísticos sin respuesta</div>':S.planos.length?tbl(S.planos.map(x=>['Plano urbanístico '+x.codigo,`${x.tipo} · ${x.acto||'—'} · ${x.nombre}${x.pct!==null&&x.pct<99?` (${x.pct}% del lote)`:''}`])):'<p class="sub">Sin plano urbanístico registrado sobre el lote.</p>';
+  }}
+  {const A=P0amb||{};
+  h+=`<h3>Ambiente · Secretaría Distrital de Ambiente</h3>`;
+  if(A.err)h+=`<div class="warn">La SDA no respondió: ${esc(A.err)}</div>`;
+  else{
+    h+=tbl(A.hits.length?A.hits.map(x=>[x.capa,x.nombre+(x.categoria&&x.categoria!==x.nombre&&x.categoria!=='—'?' · '+x.categoria:'')+(x.pct!==null?` (${x.pct}% del lote)`:'')+(x.acto&&x.acto!=='—'?' · '+x.acto:'')]):[['Estructura ecológica y determinantes ambientales','Sin afectación en el lote']]);
+    {const PQ=P0par||{};h+=tbl([['EEP según la norma por lote (SDP)',L?clean(L.NR_ESTUC_ECO_PRIN_NOMBRE)+(L.NR_ESTUC_ECO_PRIN_CATEGORIA&&!/^no aplica$/i.test(String(L.NR_ESTUC_ECO_PRIN_CATEGORIA).trim())?' · '+clean(L.NR_ESTUC_ECO_PRIN_CATEGORIA):''):'Sin respuesta'],['Parques (EEP) en el lote',PQ.err?'Sin respuesta':PQ.parques.length?PQ.parques.map(x=>`${x.nombre} · ${x.tipo} · ${x.fuente}${x.pct!==null?` (${x.pct}% del lote)`:''}`).join(' / '):'Ninguno'],['Parques a '+(PQ.radio_m||PARQ_RADIO)+' m o menos',PQ.err?'Sin respuesta':PQ.cercanos&&PQ.cercanos.length?PQ.cercanos.slice(0,5).map(x=>`${x.nombre} · ${x.tipo} · ${x.fuente} · ${x.distancia_m===0?'colinda':'a '+x.distancia_m+' m'}`).join(' / '):'Ninguno']])}
+    h+=tbl([['Capas de la EEP (SDA) a menos de 20 m',A.colinda.length?A.colinda.join(' · '):'Ninguno'],['Generadores de residuos peligrosos a 100 m',`${A.respel.industriales??'—'} industriales · ${A.respel.hospitalarios??'—'} hospitalarios`]]);
+    if(A.fails)h+=`<div class="sub">${A.fails} de ${A.total} capas de la SDA no respondieron.</div>`;
+    const R=A.ruido||{};
+    h+=`<h3>Ruido · mapas estratégicos de ruido 2018–2021 (SDA)</h3>`+tbl(['Diurno ordinario','Nocturno ordinario','Diurno dominical','Nocturno dominical'].map(j=>[j,R[j]===undefined?'Sin respuesta':R[j]===null?'Sin dato':(t=>R[j].min===R[j].max?t(R[j].max):`${R[j].min} a ${t(R[j].max)}`)(v=>v>=150?'más de 80':v)+' dB(A)']));
+  }}
+  {const Rd=P0red||{};
+  h+=`<h3>Servicios públicos · redes EAAB (radio ${RADIO_REDES} m)</h3>`;
+  if(Rd.err)h+=`<div class="warn">El Acueducto no respondió: ${esc(Rd.err)}</div>`;
+  else{
+    h+=tbl(Rd.aps.map(a=>[`Área de prestación de ${a.servicio.toLowerCase()} (EAAB)`,a.estado+(a.resolucion?' · '+a.resolucion:'')]));
+    {const K=P0cota||{},T=P0ctt||{};h+=tbl([['Cota rasante en pozos a '+RADIO_REDES+' m (EAAB)',K.err?'Sin respuesta':K.pozos?`Promedio ${fmt(K.promedio)} · mín. ${fmt(K.minima)} · máx. ${fmt(K.maxima)} · diferencia ${fmt(K.diferencia)} m · ${K.pozos} pozos`:'Sin pozos con cota'],['Pozo más cercano',K.cercano?`${fmt(K.cercano.cota)} (${K.cercano.red.toLowerCase()}, a ${K.cercano.distancia_m} m)`:'—'],['Cota del terreno en el lote · prueba (Catastro 2020)',T.err?'Sin respuesta':T.promedio!=null?`Promedio ${fmt(T.promedio)} · mín. ${fmt(T.minima)} · máx. ${fmt(T.maxima)} · ${T.validos} puntos · ${fmt(T.ms/1000)} s`:'Sin dato']])}
+    h+=tbl(Rd.red.map(r=>[r.tipo,r.estado==='Sin respuesta'?'Sin respuesta':!r.tramos?'Ninguna a '+RADIO_REDES+' m':(r.cruzan?`<b>${r.cruzan} tramo(s) cruzan el lote</b> · `:'')+`${r.tramos} tramo(s) · a ${r.distancia_m??'—'} m · Ø ${esc(r.diametros.join(', ')||'—')} · ${esc(r.materiales.join(', ')||'—')}`]).map(([k,v])=>[k,v]),true);
+  }}
+  {const G=P0ges||{};
+  if(G.err)h+=`<h3>Arbolado (Jardín Botánico)</h3><div class="warn">No se pudo consultar: ${esc(G.err)}</div>`;
+  else{h+=`<h3>Arbolado (Jardín Botánico)</h3>`+tbl([['Árboles censados en el lote',G.arboles_en_lote],['Árboles a 10 m o menos (incluye andén)',G.arboles_a_10m]]);
+    h+=`<h3>Potencial arqueológico (IDPC)</h3>`+tbl([['Zonificación',G.potencial_arqueologico]]);
+    h+=`<h3>Metro y linderos del DADEP</h3>`+tbl([['Límite de intervención Metro L1',G.metro_limite_intervencion],['Linderos de bienes DADEP que tocan el lote',G.linderos_dadep]]);
+    h+=`<h3>RenoBo y plusvalía</h3>`+tbl([['Predio de RenoBo',G.renobo_predio],['Área de oportunidad RenoBo',G.renobo_area_oportunidad],['Plusvalía liquidada',G.plusvalia_liquidada]]);}
+  }
+  if(P.extra.usos.length)h+=`<h3>Uso actual (Catastro)</h3>`+tbl(P.extra.usos.map(u=>[u.uso,fmt(u.area)+' m²']));
+  h+=`<h3>Norma: Decreto 555 de 2021</h3>`;
+  if(L)h+=tbl([['Altura máxima (pisos)',clean(L.NR_TRAT_URBAN_ALTURA_MAXIMA)],['Tipología (consolidación)',clean(L.NR_TRAT_URBAN_TIPOLOGIA)],['Frente a vía',clean(L.NR_FRENTE_VIA_CLASIFICACION)],['Nombre de la vía',clean(L.NR_FRENTE_VIA_NOMBRE_VIA)],['Actuación estratégica',clean(L.NR_ACTUACION_ESTRATEGICA)],['Tipo de plan parcial',clean(L.NR_PLAN_PARCIAL_TIPO)],['Estado de plan parcial',clean(L.NR_PLAN_PARCIAL_ESTADO)],['Incompatible con uso residencial',clean(L.NR_ES_SEC_INCOMPA_USO_RESI)],['Sector consolidado',clean(L.NR_ES_SECTOR_CONSOLIDADO)],['Sector de uso residencial',clean(L.NR_BARRIO_SECTOR_USO_RESIDEN)]]);
+  if(N.status!=='fulfilled')h+=`<div class="warn">El servicio de la SDP no respondió: ${esc(N.reason.message)}</div>`;
+  else{
+    const g={};N.value.hits.forEach(x=>(g[x.capa]=g[x.capa]||[]).push(x));
+    h+=Object.entries(g).map(([c,xs])=>`<details open><summary><b>${esc(c)}</b>${xs.some(x=>x.pct!==null&&x.pct<99)?' · cubre parte del lote':''}</summary>${xs.map(x=>(x.pct!==null?`<div class="sub">${x.pct}% del lote</div>`:'')+tbl(x.vals)).join('')}</details>`).join('')||'<p class="sub">Ninguna capa del servicio cruza este lote.</p>';
+    h+=`<div class="st">Capas consultadas: ${N.value.total} · <i class="${N.value.fails?'err':'ok'}">${N.value.fails?N.value.fails+' sin respuesta':'todas respondieron'}</i></div>`;
+  }
+  const fd=v=>{if(v==null)return'—';const d=new Date(+v);return isNaN(d)?clean(v):d.toISOString().slice(0,10)};
+  const lic=P.p360.lic||[];
+  h+=`<h3>Licencias de construcción</h3>`+(lic.length?lic.map(x=>tbl([['Expediente',clean(x.LIC_EXPEDIENTE)],['Trámite',clean(x.LIC_TIPO_TRAMITE)+' · '+clean(x.LIC_MODALIDAD_TRAMITE)],['Objeto',clean(x.LIC_OBJETO_TRAMITE)],['Decisión',clean(x.LIC_ACTO_ADM_TIPO_DECISI)+' · '+clean(x.LIC_ACTO_ADMINISTRATIVO)],['Radicación / expedición',fd(x.LIC_FECHA_RADICACION)+' / '+fd(x.LIC_ACTO_ADM_FECHA_EXPED)]])).join(''):'<p class="sub">Ninguna registrada.</p>');
+  const eq=P.p360.eq||[];
+  if(eq.length){const best={};eq.forEach(x=>{const k=clean(x.TIPO_SERVICIO);if(!best[k]||x.TIEMPO_CAMINANDO<best[k].TIEMPO_CAMINANDO)best[k]=x});
+    h+=`<h3>Equipamientos más cercanos a pie</h3>`+tbl(Object.entries(best).map(([k,x])=>[k,`${clean(x.NOMBRE_LUGAR)} · ${Math.round(x.TIEMPO_CAMINANDO)} min (${Math.round(x.DISTANCIA_CAMINANDO)} m)`]))}
+  const p0=P.p360.pred[chips[0]]||{},money=v=>v==null?'—':'$'+Math.round(v).toLocaleString('es-CO');
+  {const V=P0vr||{},u=V.ultimo;
+  h+=`<h3>Valor</h3>`+tbl([['Valor de referencia del suelo m²'+(u?.anio?' · '+u.anio:'')+' (manzana '+esc(a.MANZCODIGO||'')+')',V.err?'Sin respuesta':u?money(u.valor):'Sin dato'],(()=>{const av=Object.values(P.p360.pred||{}).map(x=>+x.EC_AVALUO).filter(x=>x>0),t=av.reduce((s,x)=>s+x,0);const yr=Object.values(P.p360.pred||{}).map(x=>x.EC_AVALUO_ANO).find(Boolean);return[(av.length>1?`Avalúo catastral total (${av.length} predios)`:'Avalúo catastral')+(yr?' · '+yr:''),av.length?money(t):(P.p360.err?'Sin respuesta: '+esc(P.p360.err):'Sin dato')]})(),['Histórico de la manzana',V.historia&&V.historia.length>1?V.historia.slice(0,6).map(x=>(x.anio||'—')+': '+money(x.valor)).join(' · '):'—'],['Valor m² terreno (avalúo)',+p0.EC_VALOR_M2_TERRENO>0?money(p0.EC_VALOR_M2_TERRENO):'—'],['Valor m² construcción (avalúo)',+p0.EC_VALOR_M2_CONSTRUCCION>0?money(p0.EC_VALOR_M2_CONSTRUCCION):'—'],['Última escritura registrada',p0.GN_NUMERO_DOCUMENTO?`Esc. ${clean(p0.GN_NUMERO_DOCUMENTO)} · ${fd(p0.GN_FECHA_DOCUMENTO)} · ${clean(p0.GN_NOTARIA)}`:'Sin dato']]);}
+  h+=`<details><summary><b>Propietarios</b> · oculto</summary><p class="sub">La fuente de norma por lote publica el tipo, el nombre y el documento del propietario de cada predio. El capítulo está apagado y esos campos no se consultan hasta definir legalmente el uso de datos personales.</p></details>`;
+  h+=`<div class="row"><button id="save">Guardar predio</button><button class="ghost" id="copy">Copiar datos para el motor</button></div>
+  <div class="warn">Consulta preliminar con datos abiertos. Verificar contra la cartografía oficial del Decreto 555 de 2021 y el certificado catastral.</div>
+  <div class="st">Fuentes: <a href="${CAT}" target="_blank" rel="noopener">Catastro Bogotá, servicio de lotes</a> · <a href="${P360}" target="_blank" rel="noopener">SDP, Predio 360°</a> · <a href="${GR}" target="_blank" rel="noopener">IDIGER, sismo</a> · <a href="${RV}" target="_blank" rel="noopener">Reservas viales</a> · <a href="${SDP}" target="_blank" rel="noopener">SDP, norma urbanística POT 555</a> · <a href="${SDA}" target="_blank" rel="noopener">SDA, ambiente y ruido</a> · <a href="${EAAB}" target="_blank" rel="noopener">EAAB, SIGUE redes</a> · <a href="https://geoportal.jbb.gov.co/agc/rest/services/IDECA" target="_blank" rel="noopener">Jardín Botánico, arbolado</a> · <a href="${BICS}" target="_blank" rel="noopener">Catastro / IDPC, bienes de interés cultural</a> · <a href="${VREF}" target="_blank" rel="noopener">Mapas Bogotá, valor de referencia</a> · <a href="https://geo.dadep.gov.co/" target="_blank" rel="noopener">DADEP, SIGDEP</a> · <a href="${PARQ_IDRD}" target="_blank" rel="noopener">IDRD, parques</a></div>`+savedHtml();
+  $('panel').innerHTML=h;
+  $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(current,null,2));$('copy').textContent='Copiado'}catch(e){$('copy').textContent='No se pudo copiar'}};
+  $('save').onclick=()=>{const s=getSaved().filter(x=>x.codigo!==a.LOTCODIGO);s.unshift({codigo:a.LOTCODIGO,nombre:first.PREDIRECC||a.LOTCODIGO});setSaved(s.slice(0,20));$('save').textContent='Guardado'};
+}
+function getSaved(){try{return JSON.parse(localStorage.getItem('fichaPredios')||'[]')}catch(e){return[]}}
+function setSaved(s){try{localStorage.setItem('fichaPredios',JSON.stringify(s))}catch(e){}}
+function savedHtml(){const s=getSaved();return s.length?`<h3>Predios guardados</h3><div class="list">${s.map(x=>`<button data-lote="${esc(x.codigo)}">${esc(x.nombre)}<br><span class="sub">Lote ${esc(x.codigo)}</span></button>`).join('')}</div>`:''}
+$('panel').addEventListener('click',e=>{const b=e.target.closest('[data-lote]');if(b)byLote(b.dataset.lote);const c=e.target.closest('[data-oid]');if(c)loteFromPredio(+c.dataset.oid)});
+$('saved').innerHTML=savedHtml();
+
+async function byLote(code){
+  busy('Buscando el lote…');
+  try{const d=await api(CAT+'/0/query',{where:`LOTCODIGO LIKE '%${code.replace(/[^0-9A-Za-z]/g,'')}%'`,outFields:'*',returnGeometry:true,outSR:4326,resultRecordCount:5});
+    if(!d.features?.length)return busy('No se encontró ese código de lote.',true);ficha(d.features[0],d.fields)}catch(e){busy('Error: '+e.message,true)}
+}
+async function loteFromPredio(oid){
+  busy('Ubicando el lote del predio…');
+  try{
+    if(meta.relPredLote!==null){
+      const d=await api(CAT+'/3/queryRelatedRecords',{objectIds:oid,relationshipId:meta.relPredLote,outFields:'*',returnGeometry:true,outSR:4326});
+      const f=d.relatedRecordGroups?.[0]?.relatedRecords?.[0];if(f)return ficha(f,d.fields);
+    }
+    const p=await api(CAT+'/3/query',{objectIds:oid,outFields:'BARMANPRE',returnGeometry:false});
+    const code=p.features?.[0]?.attributes?.BARMANPRE;if(code)return byLote(String(code));
+    busy('No se pudo ubicar el lote de ese predio.',true);
+  }catch(e){busy('Error: '+e.message,true)}
+}
+function normDir(s){
+  const m=[[/AVENIDA CALLE|AV CALLE|AV\.? CL/g,'AC'],[/AVENIDA CARRERA|AV CARRERA|AV\.? KR/g,'AK'],[/\bCALLE\b|\bCLL\b/g,'CL'],[/\bCARRERA\b|\bCRA\b|\bCR\b|\bKRA\b/g,'KR'],[/\bDIAGONAL\b/g,'DG'],[/\bTRANSVERSAL\b|\bTR\b/g,'TV'],[/\bNO\.?\b|#|-/g,' ']];
+  s=s.toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g,'');m.forEach(([r,t])=>s=s.replace(r,t));return s.replace(/\s+/g,' ').trim();
+}
+$('f').addEventListener('submit',async e=>{
+  e.preventDefault();const q=$('q').value.trim();if(!q)return;
+  if(/^\d{9,12}$/.test(q))return byLote(q);
+  const mm=q.replace(/\s/g,'').toUpperCase().match(/^0?(\d{2,3})([A-Z])-?0*(\d{1,8})$/);
+  if(mm){
+    const mat=mm[1].padStart(3,'0')+mm[2]+mm[3].padStart(8,'0');
+    busy('Buscando la matrícula…');
+    try{const d=await api(P360+'/3/query',{where:`GN_MATRICULA_INMOBILIARIA='${mat}'`,outFields:'GN_CHIP',returnGeometry:false});
+      const chip=d.features?.[0]?.attributes?.GN_CHIP;if(!chip)return busy('No se encontró esa matrícula.',true);
+      const p=await api(CAT+'/3/query',{where:`PRECHIP='${chip}'`,outFields:'OBJECTID',returnGeometry:false,resultRecordCount:1});
+      const oid=p.features?.[0]?.attributes?.OBJECTID;return oid?loteFromPredio(oid):busy('La matrícula existe pero su CHIP no aparece en Catastro.',true);
+    }catch(err){return busy('No se pudo consultar la matrícula: '+err.message,true)}
+  }
+  const isChip=/^AAA[0-9A-Z]{8}$/i.test(q);
+  const where=isChip?`PRECHIP='${q.toUpperCase()}'`:`PREDIRECC LIKE '${normDir(q).replace(/'/g,'')}%'`;
+  busy('Buscando en Catastro…');
+  try{
+    const run=async w=>uniq((await api(CAT+'/3/query',{where:w,outFields:'OBJECTID,PRECHIP,PREDIRECC,BARMANPRE',returnGeometry:false,resultRecordCount:200})).features||[]).slice(0,12);
+    let fs=await run(where);
+    if(!fs.length&&!isChip){const rest=normDir(q).split(' ').slice(1).join(' ');if(rest)fs=await run(`PREDIRECC LIKE '% ${rest.replace(/'/g,'')}%'`)}
+    if(!fs.length)return busy(isChip?'No se encontró ese CHIP.':'No se encontró esa dirección. Prueba con el formato CL 13 42 10.',true);
+    if(fs.length===1)return loteFromPredio(fs[0].attributes.OBJECTID);
+    $('panel').innerHTML=`<h2>${fs.length} resultados</h2><div class="list">${fs.map(f=>`<button data-oid="${esc(f.attributes.OBJECTID)}">${esc(f.attributes.PREDIRECC)}<br><span class="sub">CHIP ${esc(f.attributes.PRECHIP)}</span></button>`).join('')}</div>`;
+  }catch(err){busy('No se pudo consultar Catastro: '+err.message,true)}
+});
+loadMeta().then(()=>{if(!meta.sdp.length&&meta.relLotePred===null)$('panel').insertAdjacentHTML('afterbegin','<div class="warn">No hay conexión con Catastro ni con la SDP. Si abriste esto en la vista previa de Claude, descárgalo y ábrelo en Chrome.</div>')});
+}
+</script>
+</body>
+</html>

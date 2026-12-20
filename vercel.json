@@ -1,4 +1,1 @@
-{
-  "regions": ["gru1"],
-  "rewrites": [{ "source": "/((?!piloto/|api/).*)", "destination": "/index.html" }]
-}
+{ "rewrites": [{ "source": "/((?!piloto/|api/).*)", "destination": "/index.html" }] }

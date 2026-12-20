@@ -665,10 +665,17 @@ function savedHtml(){const s=getSaved();return s.length?`<h3>Predios guardados</
 $('panel').addEventListener('click',e=>{const b=e.target.closest('[data-lote]');if(b)byLote(b.dataset.lote);const c=e.target.closest('[data-oid]');if(c)loteFromPredio(+c.dataset.oid)});
 $('saved').innerHTML=savedHtml();
 
+// v16 (19 dic 2026): Catastro usa código de lote de 12 dígitos (sector 6 + manzana 3 + lote 3).
+// Si se escribe el formato de 10 dígitos (sector 6 + manzana 2 + lote 2), se convierte al de 12.
+function lote10a12(c){return /^\d{10}$/.test(c)?c.slice(0,6)+'0'+c.slice(6,8)+'0'+c.slice(8,10):c}
 async function byLote(code){
-  busy('Buscando el lote…');
-  try{const d=await api(CAT+'/0/query',{where:`LOTCODIGO LIKE '%${code.replace(/[^0-9A-Za-z]/g,'')}%'`,outFields:'*',returnGeometry:true,outSR:4326,resultRecordCount:5});
-    if(!d.features?.length)return busy('No se encontró ese código de lote.',true);ficha(d.features[0],d.fields)}catch(e){busy('Error: '+e.message,true)}
+  const limpio=code.replace(/[^0-9A-Za-z]/g,''),c12=lote10a12(limpio),convertido=c12!==limpio;
+  busy(convertido?`Buscando el lote ${c12} (código de 10 dígitos ${limpio} convertido al formato de Catastro de 12)…`:'Buscando el lote…');
+  try{const d=await api(CAT+'/0/query',{where:convertido?`LOTCODIGO='${c12}'`:`LOTCODIGO LIKE '%${limpio}%'`,outFields:'*',returnGeometry:true,outSR:4326,resultRecordCount:5});
+    if(!d.features?.length)return busy(convertido?`No se encontró el lote. El código de 10 dígitos ${limpio} se convirtió a ${c12} y Catastro no lo tiene. Prueba con el código de 12 dígitos, el CHIP o la matrícula.`:'No se encontró ese código de lote.',true);
+    await ficha(d.features[0],d.fields);
+    if(convertido){const sub=document.querySelector('#panel .sub');if(sub)sub.insertAdjacentHTML('afterend',`<div class="sub">Buscado como ${esc(limpio)} (10 dígitos) · convertido a ${esc(c12)}</div>`)}
+  }catch(e){busy('Error: '+e.message,true)}
 }
 async function loteFromPredio(oid){
   busy('Ubicando el lote del predio…');

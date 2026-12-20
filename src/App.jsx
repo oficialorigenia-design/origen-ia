@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Routes, Route, Link, useNavigate } from 'react-router-dom'
 import { supabase } from './supabase'
+import Lienzo from './Lienzo'
+import inicioHtml from './lienzo/inicio.html?raw'
+import ciudadHtml from './lienzo/ciudad.html?raw'
 
 function Marca() {
   return (
@@ -113,14 +116,11 @@ function Lote() {
 
 export default function App() {
   return (
-    <>
-      <Barra />
-      <Routes>
-        <Route path="/" element={<Inicio />} />
-        <Route path="/ciudad" element={<Ciudad />} />
-        <Route path="/lote" element={<Lote />} />
-        <Route path="*" element={<Inicio />} />
-      </Routes>
-    </>
+    <Routes>
+      <Route path="/" element={<Lienzo html={inicioHtml} />} />
+      <Route path="/ciudad" element={<Lienzo html={ciudadHtml} />} />
+      <Route path="/lote" element={<><Barra /><Lote /></>} />
+      <Route path="*" element={<Lienzo html={inicioHtml} />} />
+    </Routes>
   )
 }

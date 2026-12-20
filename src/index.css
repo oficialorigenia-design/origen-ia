@@ -36,3 +36,5 @@ a.modulo:hover { border-color: var(--accion); }
 .lote-barra a { color: var(--accion); font-weight: 600; }
 .lote-barra .etiqueta { margin-left: auto; }
 .lote iframe { flex: 1; border: 0; width: 100%; }
+.aviso-flotante { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: #0F1720; color: #fff; font-size: 14px; padding: 10px 16px; border-radius: 10px; z-index: 10; }
+a{color:#2448C8} button,input{font-family:inherit}

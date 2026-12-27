@@ -733,13 +733,16 @@ $('f').addEventListener('submit',async e=>{
   }catch(err){busy('No se pudo consultar Catastro: '+err.message,true)}
 });
 loadMeta().then(()=>{if(!meta.sdp.length&&meta.relLotePred===null)$('panel').insertAdjacentHTML('afterbegin','<div class="warn">No hay conexión con Catastro ni con la SDP. Si abriste esto en la vista previa de Claude, descárgalo y ábrelo en Chrome.</div>')});
-}
-
 // v17: modo embebido en Origen IA
 if(new URLSearchParams(location.search).has('embebido'))document.body.classList.add('embebido');
 window.addEventListener('message',e=>{if(e.origin!==location.origin||!e.data||e.data.origen!=='origen-ia')return;
   if(e.data.tipo==='buscar'&&e.data.q){$('q').value=e.data.q;$('f').requestSubmit()}
   if(e.data.tipo==='redimensionar')setTimeout(()=>map.resize(),50)});
+
+// redimensiona el mapa cuando cambia su marco
+try{new ResizeObserver(()=>map.resize()).observe(document.getElementById("map"))}catch(e){}
+}
+
 </script>
 </body>
 </html>

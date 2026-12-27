@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import IC from './iconos.json'
+import RutaTramites, { condicionesDelLote } from './RutaTramites'
 
 // ---------- utilidades ----------
 const nf = (v, d = 0) => (v == null || isNaN(+v) ? '—' : (+v).toLocaleString('es-CO', { maximumFractionDigits: d, minimumFractionDigits: d }))
@@ -474,10 +475,10 @@ function Edificabilidad() {
 function LineaTiempo({ d }) {
   const hall = (d.condicionantes?.estructuras || []).flatMap((e) => e.hallazgos).filter((h) => h.tramites && h.nivel !== 'Sin información')
   return (
-    <Seccion n={7} id="s-linea" titulo="Línea de tiempo del proyecto">
-      <Pendiente>Pendiente: las duraciones salen del repositorio de trámites y del motor del 555, y quedan como sugeridas hasta que una persona las confirma.</Pendiente>
+    <Seccion n={7} id="s-linea" titulo="Hoja de ruta de trámites">
+      <RutaTramites key={d.lote.codigo} inicial={condicionesDelLote(d)} />
       {hall.length > 0 && (
-        <Caja t="Lo que este lote le suma al cronograma" nota="Trámites de las reglas que aplican">
+        <Caja t="Reglas del lote y sus trámites" nota="Del capítulo 2">
           {hall.map((h, i) => (
             <div key={i} style={{ display: 'flex', gap: 10, alignItems: 'baseline', padding: '8px 0', borderBottom: '1px solid #EEF0F3', fontSize: 13 }}>
               <span style={S.regla}>{h.regla}</span><span style={{ flex: 1 }}>{h.texto}</span>
@@ -516,7 +517,7 @@ function EstadoConsulta({ d, aviso }) {
 }
 
 // ---------- pantalla ----------
-const CAPITULOS = [['s-res', 'Resumen'], ['s-cond', 'Condicionantes'], ['s-norma', 'Norma y altura'], ['s-ent', 'Entorno y servicios'], ['s-pred', 'Predios y valor'], ['s-edif', 'Edificabilidad básica'], ['s-linea', 'Línea de tiempo']]
+const CAPITULOS = [['s-res', 'Resumen'], ['s-cond', 'Condicionantes'], ['s-norma', 'Norma y altura'], ['s-ent', 'Entorno y servicios'], ['s-pred', 'Predios y valor'], ['s-edif', 'Edificabilidad básica'], ['s-linea', 'Hoja de ruta de trámites']]
 
 function tipoBusqueda(q) {
   const t = q.replace(/\s/g, '')

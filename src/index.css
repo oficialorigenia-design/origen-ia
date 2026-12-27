@@ -38,3 +38,27 @@ a.modulo:hover { border-color: var(--accion); }
 .lote iframe { flex: 1; border: 0; width: 100%; }
 .aviso-flotante { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: #0F1720; color: #fff; font-size: 14px; padding: 10px 16px; border-radius: 10px; z-index: 10; }
 a{color:#2448C8} button,input{font-family:inherit}
+
+/* Hoja de ruta de trámites (capítulo 7 de la ficha) */
+.ruta{--ink:#0F1720;--mut:#5B6573;--line:#E3E7ED;--soft:#F6F7F9;--act:#2448C8;--crit:#0F1720;--B:#34465c;--P:#A65A3A;--F:#3B6A9C;--E:#4B7F5A;--S:#9C4674;--L:#0E7490;font-size:14px;color:var(--ink)}
+.ruta button{font:inherit;color:inherit;cursor:pointer}
+.ruta .tot{display:flex;gap:12px;align-items:baseline}.ruta .tot b{font-size:44px;line-height:.95;letter-spacing:-.04em}.ruta .tot span{max-width:24ch;line-height:1.3;color:var(--mut);font-size:13px}
+.ruta .ch{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 10px}.ruta .ch button{display:flex;gap:8px;align-items:center;min-height:40px;padding:5px 14px 5px 10px;border:1px solid var(--line);border-radius:20px;background:#fff;text-align:start}
+.ruta .ch i{width:11px;height:11px;border-radius:50%;border:2px solid var(--c)}.ruta .ch [aria-pressed=true]{background:var(--soft);border-color:var(--ink);font-weight:600}.ruta .ch [aria-pressed=true] i{background:var(--c)}
+.ruta .ch small{white-space:nowrap;font-size:12px;color:var(--mut);font-weight:400}
+.ruta .src{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:10px;font-size:13px}.ruta .src div{display:flex;background:var(--soft);border-radius:20px;padding:3px}.ruta .src button{border:0;background:none;border-radius:18px;min-height:36px;padding:4px 14px}.ruta .src [aria-pressed=true]{background:#fff;box-shadow:0 1px 4px #0003;font-weight:600}
+.ruta .g{border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.ruta .r{display:grid;grid-template-columns:220px minmax(0,1fr);width:100%;border:0;background:none;padding:0;text-align:start;align-items:stretch}
+.ruta .r>span:first-child{padding:8px 12px;border-inline-end:1px solid var(--line);line-height:1.25;font-size:13px}.ruta .r small{display:block;color:var(--mut);font-size:11px}
+.ruta button.r:hover,.ruta button.r[aria-pressed=true]{background:var(--soft)}
+.ruta .t{position:relative;display:block;min-height:46px;background:repeating-linear-gradient(90deg,var(--line) 0 1px,transparent 1px calc(100%/var(--n)))}
+.ruta .hd{border-bottom:1px solid var(--line);color:var(--mut);font-size:12px}.ruta .hd .t{min-height:32px;display:flex}.ruta .hd .t span{flex:1;text-align:center;line-height:32px;overflow:hidden}
+.ruta .b,.ruta .x{position:absolute;top:10px;height:26px;transition:left .3s,width .3s}.ruta .b{border-radius:13px;background:var(--c);min-width:8px;z-index:1}
+.ruta .x{background:color-mix(in srgb,var(--c) 20%,transparent);border-radius:0 13px 13px 0}
+.ruta .est{background:repeating-linear-gradient(-45deg,color-mix(in srgb,var(--c) 70%,transparent) 0 6px,color-mix(in srgb,var(--c) 28%,transparent) 6px 12px);box-shadow:inset 0 0 0 1.5px var(--c)}
+.ruta .cr{outline:2.5px solid var(--crit);outline-offset:2px}
+.ruta .d{position:absolute;top:10px;line-height:26px;font-size:12px;white-space:nowrap;padding-inline:8px;z-index:2}.ruta .d.in{color:#fff}
+.ruta .k{display:flex;flex-wrap:wrap;gap:8px 20px;margin:12px 0 18px;font-size:12px;color:var(--mut)}.ruta .k span{display:flex;align-items:center;gap:8px}.ruta .k i{width:28px;height:12px;border-radius:6px;background:var(--B);--c:var(--B)}.ruta .k .est{background:repeating-linear-gradient(-45deg,#34465cb0 0 4px,#34465c40 4px 8px)}.ruta .k .px{background:#34465c38}.ruta .k .cr{background:none;outline-offset:-2px}
+.ruta .f{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:18px 36px;border-top:2px solid var(--ink);padding-top:14px}.ruta .f h3{font-size:14px;margin:0 0 8px}.ruta .f dl{display:grid;grid-template-columns:120px minmax(0,1fr);gap:6px 12px;margin:0;font-size:13px}.ruta .f dt{color:var(--mut)}.ruta .f dd{margin:0}.ruta .f a{color:var(--act)}
+.ruta .f ul{margin:0;padding-inline-start:18px;font-size:13px;color:var(--mut)}.ruta .f li{margin-bottom:6px}
+@media (prefers-reduced-motion:reduce){.ruta .b,.ruta .x{transition:none}}

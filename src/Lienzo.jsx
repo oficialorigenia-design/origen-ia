@@ -9,7 +9,7 @@ const RUTAS = {
   'NuevoPredio.dc.html': '/lote',
 }
 
-export default function Lienzo({ html }) {
+export default function Lienzo({ html, envoltura }) {
   const ref = useRef(null)
   const navegar = useNavigate()
   const [aviso, setAviso] = useState(null)
@@ -37,7 +37,7 @@ export default function Lienzo({ html }) {
 
   return (
     <>
-      <div ref={ref} dangerouslySetInnerHTML={{ __html: html }} />
+      <div ref={ref} style={envoltura} dangerouslySetInnerHTML={{ __html: html }} />
       {aviso && <div role="status" className="aviso-flotante">{aviso}</div>}
     </>
   )

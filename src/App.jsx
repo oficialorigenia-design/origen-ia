@@ -4,6 +4,8 @@ import { supabase } from './supabase'
 import Lienzo from './Lienzo'
 import inicioHtml from './lienzo/inicio.html?raw'
 import ciudadHtml from './lienzo/ciudad.html?raw'
+import navNuevoHtml from './lienzo/nav-nuevo.html?raw'
+import FichaLote from './ficha/FichaLote'
 
 function Marca() {
   return (
@@ -119,7 +121,7 @@ export default function App() {
     <Routes>
       <Route path="/" element={<Lienzo html={inicioHtml} />} />
       <Route path="/ciudad" element={<Lienzo html={ciudadHtml} />} />
-      <Route path="/lote" element={<><Barra /><Lote /></>} />
+      <Route path="/lote" element={<FichaLote NavLateral={<Lienzo html={navNuevoHtml} envoltura={{ flex: '0 0 72px', display: 'flex' }} />} />} />
       <Route path="*" element={<Lienzo html={inicioHtml} />} />
     </Routes>
   )

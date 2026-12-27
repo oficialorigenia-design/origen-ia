@@ -547,6 +547,12 @@ export default function FichaLote({ NavLateral }) {
     return () => window.removeEventListener('message', oir)
   }, [])
   useEffect(() => { marco.current?.contentWindow?.postMessage({ origen: 'origen-ia', tipo: 'redimensionar' }, location.origin) }, [grande, d])
+  useEffect(() => {
+    if (!d) return
+    const obs = new IntersectionObserver((ent) => { const v = ent.filter((x) => x.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0]; if (v) setActivo(v.target.id) }, { rootMargin: '0px 0px -70% 0px' })
+    CAPITULOS.forEach(([id]) => { const el = document.getElementById(id); if (el) obs.observe(el) })
+    return () => obs.disconnect()
+  }, [d])
 
   const buscar = (e) => { e.preventDefault(); if (q.trim()) marco.current?.contentWindow?.postMessage({ origen: 'origen-ia', tipo: 'buscar', q: q.trim() }, location.origin) }
   const proximamente = () => { setAviso('Próximamente: esta acción todavía no está construida.'); setTimeout(() => setAviso(null), 2600) }

@@ -52,6 +52,11 @@ td:first-child{color:var(--mute);width:42%;padding-right:8px}
 details{margin-top:6px;font-size:13px}summary{cursor:pointer;color:var(--mute)}
 a{color:inherit}
 @media(max-width:800px){main{grid-template-columns:1fr;grid-template-rows:55vh auto}aside{border-left:0;border-top:1px solid var(--line)}}
+body.embebido{grid-template-rows:1fr}
+body.embebido header,body.embebido #panel{display:none}
+body.embebido main{grid-template-columns:1fr}
+body.embebido .layers{font-size:11px;padding:4px 6px;max-width:150px}
+body.embebido .layers label:not(:first-child){display:none}
 </style>
 </head>
 <body>
@@ -64,6 +69,7 @@ a{color:inherit}
     <div id="map"></div>
     <div class="layers" id="layers"><label><input type="checkbox" id="lyLote" checked> Lotes (zoom cercano)</label><label><input type="checkbox" data-url="https://mapas.ambientebogota.gov.co/server/rest/services/EEP/Sistema_Hidrico/MapServer" data-ids="0"> Sistema hídrico (SDA)</label><label><input type="checkbox" data-url="https://mapas.ambientebogota.gov.co/server/rest/services/EEP/Zona_de_Manejo_y_Preservacion_Ambiental/MapServer" data-ids="0"> ZMPA (SDA)</label><label><input type="checkbox" data-url="https://mapas.ambientebogota.gov.co/server/rest/services/Calidad_auditiva/Mapas_Estrategicos_de_Ruido_de_Bogota_DC__2018_2021/MapServer" data-ids="3"> Ruido nocturno ordinario (SDA)</label><label><input type="checkbox" data-url="https://www.acueducto.com.co/sigueserverpublish/rest/services/ACUEDUCTO_SERVICIOS/RedAcueducto/MapServer" data-ids="11,12"> Red de acueducto (EAAB)</label><label><input type="checkbox" data-url="https://www.acueducto.com.co/sigueserverpublish/rest/services/ACUEDUCTO_SERVICIOS/AlcantarilladoSanitario/MapServer" data-ids="8,9"> Alcantarillado sanitario (EAAB)</label><label><input type="checkbox" data-url="https://www.acueducto.com.co/sigueserverpublish/rest/services/ACUEDUCTO_SERVICIOS/AlcantarilladoPluvial/MapServer" data-ids="8,9"> Alcantarillado pluvial (EAAB)</label></div>
   </div>
+  <script type="application/json" id="datosFicha"></script>
   <aside id="panel">
     <h2>Toca un lote</h2>
     <p class="sub">Acércate al mapa hasta ver los lotes y haz clic, o busca por CHIP, código de lote o dirección.</p>
@@ -161,9 +167,10 @@ map.on('click',async e=>{
     ficha(d.features[0],d.fields);
   }catch(err){busy('No se pudo consultar Catastro: '+err.message,true)}
 });
-function busy(msg,end){$('panel').innerHTML=`<p class="${end?'sub':'empty'}">${esc(msg)}</p>`+(end?savedHtml():'')}
+function busy(msg,end){if(window.parent!==window)window.parent.postMessage({origen:'piloto',tipo:'estado',mensaje:msg,fin:!!end},location.origin);$('panel').innerHTML=`<p class="${end?'sub':'empty'}">${esc(msg)}</p>`+(end?savedHtml():'')}
 
 async function ficha(lote,loteFields){
+  const t0=Date.now();
   const a=lote.attributes,geo=ringsToGeo(lote.geometry.rings);
   map.getSource('sel').setData(geo);
   const bb=turf.bbox(geo);map.fitBounds([[bb[0],bb[1]],[bb[2],bb[3]]],{padding:80,maxZoom:18});
@@ -180,6 +187,13 @@ async function ficha(lote,loteFields){
   P0con=(()=>{try{return condicionantes(P,norma)}catch(e){return{err:e.message}}})();
   current={lote:{codigo:a.LOTCODIGO,manzana:a.MANZCODIGO,area_m2:Math.round(area*100)/100,predio360:P.p360.lote},predios:P.rows.map(r=>({...r.attributes,matricula:P.p360.pred[r.attributes.PRECHIP]?.GN_MATRICULA_INMOBILIARIA||null})),afectaciones:P.cap,ambiente:P0amb,redes:P0red,gestion:P0ges,patrimonio:P0pat,parques_eep:P0par,espacio_publico_sigdep:P0sig,cota_rasante:P0cota,cota_terreno_prueba:P0ctt,avaluo_catastral:(()=>{const av=Object.entries(P.p360.pred||{}).map(([k,x])=>({chip:k,avaluo:+x.EC_AVALUO||null}));return{total:av.reduce((s,x)=>s+(x.avaluo||0),0)||null,predios:av,anio:Object.values(P.p360.pred||{}).map(x=>x.EC_AVALUO_ANO).find(Boolean)||null,fuente:'Catastro (UAECD)'}})(),valor_referencia_suelo_m2:{valor:P0vr?.ultimo?.valor??null,anio:P0vr?.ultimo?.anio??null,manzana:a.MANZCODIGO,fuente:'Mapas Bogotá (IDECA) · Catastro: mediana del valor comercial por m² de terreno por manzana – valor de referencia',historico:P0vr?.historia||[]},condicionantes:P0con,norma:norma.status==='fulfilled'?norma.value.hits.map(h=>({capa:h.capa,cobertura:h.pct,atributos:Object.fromEntries(h.vals)})):[],fuente:'Catastro Bogotá (UAECD), SDP, SDA, EAAB, JBB, IDPC, DADEP, IDRD, datos abiertos',consultado:new Date().toISOString()};
   render(a,area,P,norma);
+  // v17: entrega los datos a la ficha de Origen IA cuando el mapa va dentro de la plataforma
+  try{const first=(P.rows[0]||{}).attributes||{};const nv=x=>({nombre:String(x.vals.find(([k])=>/^nombre/i.test(k))?.[1]??x.vals[0]?.[1]??'—'),pct:x.pct});
+    const hits=norma.status==='fulfilled'?norma.value.hits:[];
+    const paquete={...current,extra:P.extra,tratamiento:hits.filter(x=>x.id===meta.trId).map(nv),area_actividad:hits.filter(x=>x.id===meta.aaId).map(nv),plan_parcial:hits.filter(x=>/plan(es)? parcial/i.test(x.capa)).map(nv),
+      capas_sdp:norma.status==='fulfilled'?{total:norma.value.total,fallas:norma.value.fails}:{total:null,fallas:null,error:norma.reason?.message},licencias:P.p360?.lic||[],equipamientos:P.p360?.eq||[],predios_p360:P.p360?.pred||{},duracion_s:Math.round((Date.now()-t0)/100)/10,direccion:first.PREDIRECC||null,barrio:first.PRENBARRIO||null,localidad:P.p360?.lote?.GN_LOCALIDAD||null,area_lote_m2:Math.round(area)};
+    const el=document.getElementById('datosFicha');if(el)el.textContent=JSON.stringify(paquete);
+    if(window.parent!==window)window.parent.postMessage({origen:'piloto',tipo:'ficha',datos:JSON.parse(JSON.stringify(paquete))},location.origin)}catch(e){console.warn('No se pudo entregar la ficha',e)}
 }
 
 function fichaSigdep(sp){
@@ -720,6 +734,12 @@ $('f').addEventListener('submit',async e=>{
 });
 loadMeta().then(()=>{if(!meta.sdp.length&&meta.relLotePred===null)$('panel').insertAdjacentHTML('afterbegin','<div class="warn">No hay conexión con Catastro ni con la SDP. Si abriste esto en la vista previa de Claude, descárgalo y ábrelo en Chrome.</div>')});
 }
+
+// v17: modo embebido en Origen IA
+if(new URLSearchParams(location.search).has('embebido'))document.body.classList.add('embebido');
+window.addEventListener('message',e=>{if(e.origin!==location.origin||!e.data||e.data.origen!=='origen-ia')return;
+  if(e.data.tipo==='buscar'&&e.data.q){$('q').value=e.data.q;$('f').requestSubmit()}
+  if(e.data.tipo==='redimensionar')setTimeout(()=>map.resize(),50)});
 </script>
 </body>
 </html>
